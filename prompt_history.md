@@ -6,8 +6,9 @@
 > interaction from the first prompt, verbatim. It is append-only. The fields marked
 > `HUMANO` are for the human to fill in; the AI must never fill them.
 >
-> Before submission, add the mandatory final section from `SUBMISSION.md`
-> (`What Claude (or your AI tool) got wrong`) with three or more specific examples.
+> The mandatory final section from `SUBMISSION.md` (`What Claude (or your AI tool) got
+> wrong`) is added by the human at the end of the project, before submission. The AI
+> must not create or fill it. See `adr/0003-prompt-history-final-section.md`.
 
 ## Tool(s) used
 
@@ -506,6 +507,43 @@ Autorización recibida. Creé `AGENTS.md` y `prompt_history.md`.
 - No toqué código, no ejecuté install/tests/build/dev/seed y no hice commits. Ambos archivos quedan sin commit; el commit lo haces tú.
 
 Siguiente paso: dime qué unidad revisamos primero. Mi recomendación es empezar por la fuga entre tenants (`GET /api/orders/:id`), porque es la de mayor riesgo y permite diseñar un gate de tenancy reutilizable. Si prefieres otro orden, lo respeto.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 3 - Eliminación de la sección final y adopción de ADRs
+
+- **The prompt:**
+````
+del archivo @prompt_history.md elimine mandatory final section, esta seccion la agrego yo una vez que termine el proyecto completo para entregarlo. Adicional, vamos a crear una carpeta de nombre "adr" en esta se deben incluir todos los nuevos acuerdos a los que llegemos, toma de decisiones, se debe generar un archivo .md por cada nuevo acuerdo y agrega a AGENTS.md esta indicacion para que no importe cualquier cambio de IA, session, modelo, se mantenga el flujo de trabajo definido.
+
+Adjunto: prompt_history.md — el contenido completo es el de este mismo archivo antes de esta iteración; no se duplica para evitar recursión.
+````
+- **What the AI returned:**
+````
+Confirmado: la sección final obligatoria ya no está en `prompt_history.md`. Solo dejé una nota en el encabezado para que quede claro que la agregas tú al final del proyecto y que la IA no debe crearla ni rellenarla.
+
+Creé la carpeta `adr/` con un archivo por acuerdo:
+
+- `adr/0001-adr-process.md` — proceso ADR, convención `NNNN-titulo-corto.md`, append-only y aprobación humana.
+- `adr/0002-language-policy.md` — español para `AGENTS.md` y la comunicación; inglés para todo contenido generado por IA dentro de archivos del repo.
+- `adr/0003-prompt-history-final-section.md` — la sección final obligatoria se difiere al cierre del proyecto.
+
+Incluí el acuerdo de idioma como ADR para que el registro quede completo. Los ADR quedaron en inglés por la regla que definiste; `AGENTS.md` y esta conversación siguen en español.
+
+Actualicé `AGENTS.md` para que cualquier agente, sesión o modelo:
+
+- lea `AGENTS.md` y los ADR vigentes en `adr/` antes de proponer cambios;
+- registre cada acuerdo nuevo como un archivo independiente en `adr/`;
+- no edite ADR aceptados: los supersede con uno nuevo;
+- trate los ADR como documentación generada por IA, en inglés, con tu aprobación.
+
+No toqué código, no ejecuté tests/install/build/dev/seed y no hice commits. `AGENTS.md`, `prompt_history.md` y `adr/` quedan sin commit; el commit lo haces tú.
+
+Siguiente paso: dime qué unidad revisamos primero. Mi recomendación sigue siendo la fuga entre tenants (`GET /api/orders/:id`).
 ````
 - **What was wrong with it**: <-- HUMANO
 - **How I caught it**: <-- HUMANO

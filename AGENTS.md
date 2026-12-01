@@ -23,14 +23,16 @@ honestidad. La IA se usa en el código; los artefactos de escritura son humanos.
 
 1. `INIT.md` — reglas de proceso y autorización de esta sesión.
 2. `AGENTS.md` — este contrato.
-3. `README.md` — alcance del reto, setup y menú de features.
-4. `EVALUATION.md` — criterios de evaluación.
-5. `SUBMISSION.md` — artefactos, autoría y formato de entrega.
-6. `docs/` — documentación técnica (parcial y desactualizada).
-7. Plantillas `*.template.md`.
+3. `adr/` — acuerdos y decisiones aceptadas, vigentes y superseded.
+4. `README.md` — alcance del reto, setup y menú de features.
+5. `EVALUATION.md` — criterios de evaluación.
+6. `SUBMISSION.md` — artefactos, autoría y formato de entrega.
+7. `docs/` — documentación técnica (parcial y desactualizada).
+8. Plantillas `*.template.md`.
 
-Si dos fuentes se contradicen: detenerse, señalar `archivo:línea` y pedir decisión
-humana. No resolver en silencio.
+Antes de proponer cualquier cambio, todo agente debe leer `AGENTS.md` y los ADR
+vigentes en `adr/`. Si dos fuentes se contradicen: detenerse, señalar `archivo:línea` y
+pedir decisión humana. No resolver en silencio.
 
 ## 3. Reglas no negociables
 
@@ -100,8 +102,10 @@ espera. Cada unidad termina con revisión humana antes de abrir la siguiente.
 - **What I did instead**: <-- HUMANO
 ````
 
-- Antes de entregar se añade la sección obligatoria de `SUBMISSION.md`:
-  `## What Claude (or your AI tool) got wrong`, con 3+ ejemplos específicos.
+- La sección final obligatoria de `SUBMISSION.md`
+  (`## What Claude (or your AI tool) got wrong`, con 3+ ejemplos) la agrega el humano
+  al final del proyecto, antes de entregar. El agente no la crea, no la redacta y no la
+  rellena. Ver `adr/0003-prompt-history-final-section.md`.
 - El agente nunca rellena los campos humanos.
 - Si una respuesta es larga, se pega igual; no se resume.
 - Los prompts del humano se copian literales, incluidos errores.
@@ -132,6 +136,25 @@ prosa para esos archivos.
 - Las citas textuales de prompts o documentos en español se conservan en su idioma
   original.
 
+### 3.8 Decisiones y acuerdos (`adr/`)
+
+- Todo acuerdo nuevo o decisión de arquitectura, proceso o alcance se registra en un
+  archivo Markdown independiente dentro de `adr/`.
+- Convención: `NNNN-titulo-corto.md`, con `NNNN` secuencial y ceros a la izquierda.
+- Un archivo por acuerdo. No agrupar decisiones distintas en un mismo ADR.
+- Cada ADR incluye: título, estado, fecha, contexto, decisión, consecuencias y
+  alternativas consideradas.
+- Los ADR son append-only: un ADR aceptado no se reescribe. Si la decisión cambia, se
+  crea un ADR nuevo que supersede al anterior y se marca el anterior como
+  `Superseded by ADR-NNNN`.
+- El agente puede redactar el borrador, pero no crea ni modifica ADR sin autorización
+  humana explícita. El humano aprueba la decisión.
+- Los ADR se escriben en inglés, según la regla de idioma.
+- Antes de proponer cambios, todo agente debe leer `AGENTS.md` y los ADR vigentes en
+  `adr/`. Esto mantiene el flujo aunque cambie la IA, la sesión o el modelo.
+- Los ADR no sustituyen `decision_log.md` (artefacto humano de entrega) ni
+  `prompt_history.md` (auditoría raw).
+
 ## 4. Matriz de autoría
 
 | Artefacto | ¿IA? | Regla |
@@ -143,6 +166,7 @@ prosa para esos archivos.
 | `written_answers.md` | No | Solo humano. |
 | Mensajes de commit | No | Solo humano. |
 | `prompt_history.md` | Sí, como transcript | Append-only, verbatim; campos de análisis humanos. |
+| `adr/*.md` | Sí, con aprobación | Un archivo por acuerdo; inglés; append-only; el humano aprueba. |
 | `AGENTS.md` | Sí, con aprobación | Este archivo; el humano lo aprueba. |
 | `README.md`, `docs/` | Sí, con autorización | Actualizar solo lo que se cambie y esté aprobado. |
 
@@ -157,9 +181,11 @@ prosa para esos archivos.
    ejecuta.
 5. **Documentación:** actualizar `docs/` y, si aplica, comentarios; no tocar artefactos
    humanos.
-6. **Auditoría:** append de la iteración a `prompt_history.md`.
-7. **Commit humano:** el agente sugiere el límite; el humano commitea.
-8. **Signoff humano:** el humano añade su línea.
+6. **Acuerdo/ADR:** si la unidad produce un acuerdo nuevo, redactar el ADR en `adr/` y
+   obtener autorización antes de continuar.
+7. **Auditoría:** append de la iteración a `prompt_history.md`.
+8. **Commit humano:** el agente sugiere el límite; el humano commitea.
+9. **Signoff humano:** el humano añade su línea.
 
 ## 6. Estructura del proyecto
 
@@ -171,6 +197,10 @@ prosa para esos archivos.
 ├── SUBMISSION.md               # artefactos y reglas de autoría
 ├── AGENTS.md                   # este contrato
 ├── prompt_history.md           # auditoría (append-only)
+├── adr/
+│   ├── 0001-adr-process.md
+│   ├── 0002-language-policy.md
+│   └── 0003-prompt-history-final-section.md
 ├── *.template.md               # plantillas de artefactos humanos
 ├── docs/
 │   ├── api.md                  # API incompleta/desactualizada
@@ -283,6 +313,7 @@ reversea automáticamente la venta.
 - [ ] Sin cambios en artefactos humanos.
 - [ ] Tests/gates añadidos o justificados.
 - [ ] `docs/` actualizado si cambió comportamiento o API.
+- [ ] ADR creado o superseded si hubo un nuevo acuerdo.
 - [ ] `prompt_history.md` actualizado con la iteración.
 - [ ] El humano ejecutó la verificación y la pegó.
 - [ ] El humano hizo el commit (o decidió no hacerlo).
@@ -294,6 +325,8 @@ reversea automáticamente la venta.
 - Ejecutar install/test/dev/build/seed sin solicitud.
 - Commitear, pushear o reescribir historia.
 - Escribir o pulir artefactos humanos.
+- Editar o borrar ADR aceptados; se superseden con un ADR nuevo.
+- Crear ADR sin autorización.
 - Resumir, censurar o reescribir `prompt_history.md`.
 - Inventar resultados de tests o de navegador.
 - Ocultar un fallo, una contradicción o una incertidumbre.
@@ -315,4 +348,6 @@ reversea automáticamente la venta.
 - [x] El humano aprueba este `AGENTS.md`.
 - Fecha: 2026-12-01.
 - Observaciones: aprobado con la aclaración de idioma: `AGENTS.md` y comunicación en
-  español; contenido generado por IA dentro de archivos del repositorio, en inglés.
+  español; contenido generado por IA dentro de archivos del repositorio, en inglés. Se
+  adopta el proceso ADR (`adr/`): un archivo por acuerdo, append-only, en inglés y con
+  aprobación humana.
