@@ -110,6 +110,21 @@ espera. Cada unidad termina con revisión humana antes de abrir la siguiente.
 - Si una respuesta es larga, se pega igual; no se resume.
 - Los prompts del humano se copian literales, incluidos errores.
 
+### 3.5.1 Registro inmediato (autorización permanente)
+
+- Toda respuesta del agente se agrega a `prompt_history.md` en la misma iteración,
+  antes de que el humano la lea.
+- Es una autorización permanente y acotada: el append a `prompt_history.md` no requiere
+  aprobación por turno. Ningún otro archivo queda cubierto.
+- El registro se escribe antes de emitir la respuesta, y el texto emitido debe coincidir
+  con el registrado.
+- Si la escritura falla, el agente lo reporta y no afirma que el turno quedó registrado.
+- Solo se agrega al final: nunca se edita, reordena, renumera, resume ni cura lo anterior.
+- Los turnos sin respuesta del agente no generan iteración.
+- La regla aplica desde la Iteración 4, que se rellena junto con la primera entrada
+  escrita bajo esta regla.
+- Ver `adr/0004-immediate-audit-logging.md`.
+
 ### 3.6 Autoría humana
 
 El agente NO redacta, reescribe ni pule:
@@ -165,7 +180,8 @@ prosa para esos archivos.
 | `signoff.md` | No | Solo humano. |
 | `written_answers.md` | No | Solo humano. |
 | Mensajes de commit | No | Solo humano. |
-| `prompt_history.md` | Sí, como transcript | Append-only, verbatim; campos de análisis humanos. |
+| `prompt_history.md` | Sí, como transcript | Append-only, verbatim, **inmediato en cada respuesta**; campos de análisis humanos. |
+| `PLAN.md` | Sí, sin autorización por turno | Documento vivo del plan; inglés; no sustituye a `AGENTS.md` ni a los ADR. |
 | `adr/*.md` | Sí, con aprobación | Un archivo por acuerdo; inglés; append-only; el humano aprueba. |
 | `AGENTS.md` | Sí, con aprobación | Este archivo; el humano lo aprueba. |
 | `README.md`, `docs/` | Sí, con autorización | Actualizar solo lo que se cambie y esté aprobado. |
@@ -315,6 +331,7 @@ reversea automáticamente la venta.
 - [ ] `docs/` actualizado si cambió comportamiento o API.
 - [ ] ADR creado o superseded si hubo un nuevo acuerdo.
 - [ ] `prompt_history.md` actualizado con la iteración.
+- [ ] `prompt_history.md` actualizado en la misma respuesta.
 - [ ] El humano ejecutó la verificación y la pegó.
 - [ ] El humano hizo el commit (o decidió no hacerlo).
 - [ ] El humano añadió la línea de `signoff.md` si aplica.

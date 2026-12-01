@@ -550,3 +550,556 @@ Siguiente paso: dime qué unidad revisamos primero. Mi recomendación sigue sien
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 4 - Plan de trabajo por unidades (sin features)
+
+- **The prompt:**
+````
+lee @AGENTS.md y genera un plan de trabajo por unidades que propongas, no se debe considerar dentro de este primer plan ningun feature del menu del README
+
+Adjunto: AGENTS.md — el contenido completo es el de este mismo archivo antes de esta iteración; no se duplica para evitar recursión.
+````
+- **What the AI returned:**
+````
+Voy a hacer el descubrimiento read-only que exige el flujo (paso 0): leer `AGENTS.md`, los ADR vigentes y el código real para citar `archivo:línea` con precisión. No voy a escribir nada.
+
+He leído `AGENTS.md`, los tres ADR (`adr/0001`–`0003`), `INIT.md`, `README.md`, `EVALUATION.md`, `SUBMISSION.md`, todo `src/**`, `public/**`, `test/orders.test.ts`, `docs/**`, `package.json`, `tsconfig.json` y las iteraciones 1–3 de `prompt_history.md`.
+
+**No escribí ni modifiqué nada. No ejecuté install/tests/build/dev/seed. No hice operaciones de git de escritura.**
+
+---
+
+## 1. Decisiones que debo plantearte antes de abrir unidades
+
+Estas no son bugs: son huecos de especificación. Si las resuelvo en silencio, violo `AGENTS.md:2` y `:14`.
+
+| # | Ubicación | Qué falta decidir | Por qué bloquea |
+|---:|---|---|---|
+| 1 | `docs/architecture.md:22-23` + `src/dal/orders-dal.ts:54-63` | ¿Revenue es **ventas brutas** o **ventas − refunds**? ¿Un refund resta su monto o se ignora? | Cambia el SQL, los tests dorados y la UI. Sin decisión no puedo escribir el gate. |
+| 2 | `src/dal/orders-dal.ts:27` + `public/app.js:26-29` | ¿Rango `[from, to)` o `[from, to]`? ¿Quién normaliza `to`? | Afecta API, UI y docs. `AGENTS.md:9` exige documentarlo. |
+| 3 | `src/db.ts:30` vs `src/scripts/seed.ts:21` | `CURRENT_TIMESTAMP` produce `YYYY-MM-DD HH:MM:SS`; el seed produce ISO con `T` y `Z`. ¿Unificamos formato en UTC ISO? | Comparación lexicográfica entre formatos distintos ordena y filtra mal. Es una **clase** de bug, no una instancia. |
+| 4 | `src/auth.ts:11-15` | El placeholder es intencional. ¿Validamos que el merchant exista (401/403) o lo dejamos y solo lo documentamos? | Si lo tocamos, cambia comportamiento y hay que decidirlo, no parchearlo. |
+| 5 | `package.json:16,20` | Express 4 en runtime con `@types/express` 5. ¿Corregir tipos (requiere `npm install`) o documentar la deuda? | Cambia tipos en todas las rutas; puede destapar errores latentes. |
+
+Mi recomendación: 1 y 2 son ADR (semántica de dinero y contrato de fechas); 3 se resuelve dentro de la unidad de fechas; 4 y 5 los dejo como "noticed, not fixed" salvo que digas lo contrario.
+
+---
+
+## 2. Plan por unidades
+
+Ninguna unidad incluye features del menú (`README.md:47-63`): nada de CSV, webhooks ni búsqueda. Tampoco incluye paginación como feature.
+
+### Fase 0 — Evidencia antes de tocar código
+
+| ID | Unidad | Prioridad | Depende de |
+|---|---|---|---|
+| **U0** | Baseline reproducible, sin cambios de código | Núcleo | — |
+
+**U0 — Baseline reproducible.**
+- Alcance: que ejecutes y pegues `npm install`, `npm test`, `npm run build`, `npm run dev`, y 4 `curl` de reproducción: (a) leer orden ajena con `X-Merchant-Id` distinto, (b) `GET /api/orders?limit=-1`, (c) `POST` con `total_amount: 12.5` y `type: "REFUND"`, (d) JSON malformado.
+- Motivo: `EVALUATION.md:43` pide "own the outcome"; necesitas el "antes" para el `decision_log.md` y para que yo no invente resultados (`AGENTS.md:13`).
+- Archivos: ninguno.
+- Riesgo: ninguno. Es el único paso que no puede fallar.
+- Bonus: confirmar si `test/**/*.test.ts` (`package.json:11`) realmente descubre tests en subcarpetas; si no, hay que fijar el glob antes de crear `test/http/`.
+
+### Fase 1 — Seams que hacen posible validar (sin cambiar comportamiento)
+
+| ID | Unidad | Prioridad | Depende de |
+|---|---|---|---|
+| **U1** | Extraer `createApp()` de `server.ts` | Núcleo | U0 |
+| **U2** | Una sola conexión SQLite; métricas por el DAL | Núcleo | U1 |
+| **U3** | Harness de tests: DB aislada, fixtures, cliente HTTP | Núcleo | U1, U2 |
+
+**U1 — `createApp()` / bootstrap.**
+- Cambio: `src/app.ts` nuevo con la composición de Express; `src/server.ts` queda como bootstrap que hace `listen`. Cero cambio de rutas.
+- Motivo: hoy `server.ts:31` llama `listen` al importar, así que **no se puede testear HTTP sin levantar un proceso**. Sin este seam, los gates de tenancy y validación no existen.
+- Riesgo: bajo; el único riesgo real es orden de importación (`src/server.ts:9-10` vs `src/routes/metrics.ts:4-5`), que U2 elimina.
+- ADR: **0004 — HTTP app factory for route-level tests**.
+
+**U2 — Conexión única + métricas por DAL.**
+- Cambio: borrar `metricsDb` (`src/routes/metrics.ts:4-5`), mover sus 4 queries a `ordersDal`/`metricsDal` usando `db` de `src/db.ts`. Mismo SQL, mismos números.
+- Motivo: `:memory:` en tests crea una DB **distinta** por conexión, así que métricas es intesteable hoy; además viola `AGENTS.md:9`.
+- Riesgo: medio-bajo; el peligro es cambiar sin querer la semántica de refunds — se congela el SQL actual y U5 lo cambia después, con su gate.
+- ADR: **0005 — All order reads go through the DAL and a single connection**.
+
+**U3 — Harness de tests.**
+- Cambio: helper de DB nueva por archivo de test, fixtures de dos merchants, y cliente HTTP con `app.listen(0)` + `fetch` nativo. **Sin dependencias nuevas.**
+- Motivo: `test/orders.test.ts:9-38` comparte estado entre tests y no hay ni un test de ruta.
+- Riesgo: bajo. Si U0 confirma que el glob de `package.json:11` no descubre subcarpetas, el script se ajusta en esta unidad (cambio de config, lo autorizas aparte).
+
+### Fase 2 — Corrección de dominio (el núcleo del reto)
+
+| ID | Unidad | Prioridad | Depende de |
+|---|---|---|---|
+| **U4** | Tenancy / IDOR en `GET /api/orders/:id` | Núcleo | U3 |
+| **U5** | Semántica de refunds en revenue y métricas | Núcleo | U3, decisión #1 |
+| **U6** | Contrato de fechas + formato de timestamp + UI | Núcleo | U3, decisión #2 |
+| **U7** | Validación de entrada en el borde | Núcleo | U3 |
+| **U8** | Contrato de errores JSON | Núcleo | U1 |
+
+**U4 — Tenancy.**
+- Cambio: `getById(merchantId, id)` filtra por `merchant_id` en el DAL (`src/dal/orders-dal.ts:38-40`) y la ruta responde 404 igual para "no existe" y "es de otro merchant" (no filtrar existencia).
+- Gate: **matriz cross-tenant** — para cada función del DAL que devuelve órdenes, se siembran dos merchants y se afirma que nunca devuelve filas ajenas.
+- Archivos: DAL, `src/routes/orders.ts:16-23`, tests, `docs/api.md`.
+- Riesgo: bajo. Efecto colateral: `create()` usa `this.getById` (`:47`) y debe actualizarse.
+
+**U5 — Refunds.**
+- Cambio: aplicar la semántica que decidas a `sumAmountByMerchant`, `summary.avg_order_value_cents` y `top-customers.total_spent`. Decidir si `revenue: total/100` (`src/routes/revenue.ts:25`) se queda: viola "no floats" de `AGENTS.md:9`.
+- Gate: **dataset dorado** con montos conocidos y aserción exacta en centavos + propiedad "un refund nunca aumenta el revenue".
+- Riesgo: alto en credibilidad, no en código: si la semántica es discutible, el gate es lo que la sostiene. Va con ADR.
+
+**U6 — Fechas.**
+- Cambio: fijar `[from, to)` documentado, validar ISO, unificar `created_at` a UTC ISO (decisión #3) y corregir `public/app.js:26-29` para que "últimos 30 días" incluya hoy.
+- Gate: **frontera** — filas en `23:59:59.999` y `00:00:00.000`, en ambos formatos, con `TZ` distinto; inclusión/exclusión exacta.
+- Riesgo: medio. Tocar `created_at` afecta datos ya sembrados → decidir si es solo forward-only y se documenta.
+- ADR: **0006 — Half-open UTC date ranges**.
+
+**U7 — Validación.**
+- Cambio: `limit` entero `1..100`; `from`/`to` ISO; body con email, entero positivo en centavos, `type` en `{sale, refund}`. Helper compartido (crea `src/lib/`, que `docs/architecture.md:16` ya menciona pero no existe).
+- Motivo: `limit=-1` en SQLite significa **sin límite**; `12.5` entra en una columna `INTEGER`; `type` se castea sin validar (`src/routes/orders.ts:29-40`).
+- Gate: **tabla de casos** inválido→400 con código estable, válido→2xx.
+- Riesgo: bajo; el riesgo es sobre-validar y romper la UI actual (verificar con U0).
+
+**U8 — Errores.**
+- Cambio: handler que respete `err.status` (hoy un JSON malformado devuelve **500** en vez de 400, `src/server.ts:26-29`), 404 JSON para `/api/*` desconocido, forma `{error, detail?}`.
+- Gate: test por cada status y forma.
+- Riesgo: bajo.
+
+### Fase 3 — Integridad estructural y frontend
+
+| ID | Unidad | Prioridad | Depende de |
+|---|---|---|---|
+| **U9** | XSS en `public/app.js` | Núcleo | — |
+| **U10** | Reglas de arquitectura ejecutables | Núcleo | U2, U9 |
+| **U11** | CHECK constraints + índice compuesto | Opcional | U5, U7 |
+| **U12** | Higiene de tipos/deps (`@types/express`, typecheck de `test/`) | Opcional | U0, decisión #5 |
+
+**U9 — XSS.** Reemplazar `innerHTML` (`public/app.js:32-41`) por `textContent`/DOM. Gate sin dependencias: test que escanea `public/` y falla si aparece interpolación en `innerHTML`.
+**U10 — Gates de arquitectura.** Test que falla si: se importa `better-sqlite3` fuera de `src/db.ts`; hay `SELECT` sobre `orders` sin `merchant_id`; hay `innerHTML` interpolado. Barato, sin deps, ataca clases completas.
+**U11 — Constraints.** `CHECK (type IN ('sale','refund'))`, `total_amount >= 0`, índice `(merchant_id, created_at)`. Ojo: `initSchema` usa `CREATE TABLE IF NOT EXISTS` (`src/db.ts:16-35`), así que **no migra DBs existentes**. Si no hay estrategia de migración, esto solo aplica a DB nueva; hay que decirlo, no esconderlo.
+**U12 — Tipos/deps.** Bajar `@types/express` a `^4.17` (requiere que tú corras `npm install`) y añadir typecheck que cubra `test/` (hoy `tsconfig.json:17` solo incluye `src/`).
+
+### Fase 4 — Cierre
+
+| ID | Unidad | Prioridad |
+|---|---|---|
+| **U13** | `docs/api.md` y `docs/architecture.md` completos y veraces | Núcleo |
+| **U14** | Cierre de entrega: gates reales, auditoría, límites de commit, prueba en navegador | Núcleo |
+
+**U13** se hace al final, pero cada unidad actualiza su sección al cerrarse (así lo pide `AGENTS.md:5`, paso 5). Contradicciones a corregir: `docs/api.md:5` vs `:8`; `docs/architecture.md:16` (`src/lib/` inexistente); `docs/api.md:22-26` con `TODO`.
+**U14** no produce código: consolida qué gates existen de verdad, yo hago el append a `prompt_history.md` con campos humanos vacíos, y tú escribes `validation_design.md`, `decision_log.md`, `signoff.md` y los mensajes de commit. **No los redacto.**
+
+---
+
+## 3. ADRs que habría que aprobar
+
+| ADR | Tema | Cuándo |
+|---|---|---|
+| 0004 | App factory para tests HTTP | Antes de U1 |
+| 0005 | DAL único + conexión única | Antes de U2 |
+| 0006 | Rango de fechas half-open en UTC | Antes de U6 |
+| 0007 | Semántica de refunds en agregados | Antes de U5 |
+| 0008 | Estrategia de gates (cuáles son reales y por qué) | Antes de U10 |
+
+Cada uno es un archivo aparte, en inglés, append-only, con tu aprobación (`adr/0001`).
+
+---
+
+## 4. Orden recomendado y por qué
+
+```
+U0 → U1 → U2 → U3 → U4 → U5 → U6 → U7 → U8 → U9 → U10 → U13 → (U11/U12) → U14
+```
+
+- **U0 primero** porque sin evidencia previa el resto es opinión.
+- **U1–U3 antes de corregir** porque sin seam HTTP y sin DB aislada los gates de U4–U8 serían tests de DAL disfrazados, que es exactamente lo que `EVALUATION.md:37` llama "the floor".
+- **U4 antes de U5** porque tenancy es el riesgo más alto y su gate es reutilizable; no depende de la decisión de dinero.
+- **U5 y U6 requieren tu decisión**, por eso van después de las que no la requieren.
+- **U9–U10 al final de la corrección** para que los gates de arquitectura escaneen el estado final, no el intermedio.
+- **U11/U12 opcionales**: si el tiempo aprieta, `EVALUATION.md:67` prefiere tres arreglos bien documentados a cinco a medias.
+
+Con esto cubro de sobra el mínimo de 3 quality issues de `README.md:13` (tengo 8 candidatos de núcleo), pero el criterio es calidad: si quieres recortar, mi orden de descarte es U12 → U11 → U8 → U7.
+
+---
+
+## 5. Fuera de alcance de este plan
+
+- Features A/B/C y cualquier cuarta opción (`README.md:47-63`).
+- Auth real con JWT o sesiones: `src/auth.ts:11-15` lo declara placeholder; solo se documenta.
+- Framework de migraciones, framework de frontend, librería de validación, `supertest`, `jsdom`, `eslint`: implican dependencias nuevas y no son necesarias para los gates propuestos.
+- `decision_log.md`, `validation_design.md`, `signoff.md`, `written_answers.md`, mensajes de commit y la sección final de "What Claude got wrong": humanos (`AGENTS.md:3.6`).
+
+---
+
+## 6. Próximo paso
+
+No hay autorización todavía para nada. Según `AGENTS.md:3.3`, el orden lo defines tú.
+
+Dime una de estas dos cosas:
+
+1. **"Autorizo U0"** → te doy los comandos exactos y los `curl` de reproducción, tú los corres y pegas la salida; con eso cierro la evidencia y abro U1.
+2. **"Autorizo el plan con este orden"** o **"cambia el orden a X"** → ajusto la secuencia y luego pedimos autorización unidad por unidad, empezando por el ADR-0004 + U1.
+
+Si prefieres que primero resolvamos las decisiones #1–#5 de la sección 1 antes de abrir cualquier unidad, también es válido: son las que condicionan U5, U6 y U12.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 5 - Acuerdo de auditoría inmediata y decisiones 1-5 como unidades
+
+- **The prompt:**
+````
+primero hagamos un acuerdo extra en las reglas para mantener un flujo de trabajo ordenado, siempre que respondas inmediatamente genera el registro de auditoria en prompt_history.md asi evitamos el riesgo de dejar algo fuera de la auditoria.
+
+segundo de la seccion 1 las decisiones son:
+1, 2, 3, 4 y 5 son problemas y decisiones que vamos a resolver en unidades de trabajo.
+el punto 5 justo lo resolvemos en la unidad U0 cuando realice las validaciones.
+````
+- **What the AI returned:**
+````
+Antes de proponer nada, revisé la auditoría real. Encontré esto:
+
+`prompt_history.md` termina en **Iteración 3** (línea 517). Mi respuesta anterior —el plan por unidades— **no está registrada**. O sea: la regla que me pides ya hacía falta, y el primer turno sin ella ya se perdió. Eso es exactamente el riesgo que describes.
+
+(Nota: la línea 452 parece una cuarta iteración, pero está dentro del bloque de la Iteración 1; las reales son 1, 2 y 3.)
+
+---
+
+## 1. Acuerdo propuesto — ADR-0004
+
+Texto listo para escribir en `adr/0004-immediate-audit-logging.md` (en inglés, por `adr/0002`):
+
+```markdown
+# ADR-0004: Append the audit entry on every AI response
+
+- **Status:** Proposed
+- **Date:** 2026-12-01
+- **Deciders:** Human (Erick Laureano Lechuga) and AI assistant
+- **Supersedes:** none
+
+## Context
+
+`INIT.md:15` requires an audit of every human-AI interaction, starting from the first
+prompt. `AGENTS.md:3.5` makes `prompt_history.md` append-only and verbatim.
+`AGENTS.md:3.1` requires explicit human authorization before writing any file. In
+practice that gate delayed the audit write, and one turn was produced and never
+recorded (Iteration 4, the work-plan response).
+
+Iteration 1 already asked for a standing authorization to maintain the audit after
+each iteration, and Iteration 2 granted it. The practice was never written into
+`AGENTS.md`, so it did not survive the turn and failed on the first long response.
+
+## Decision
+
+- Every assistant response is appended to `prompt_history.md` in the same turn,
+  before the human reads it.
+- This is a standing, narrowly scoped authorization: appending to `prompt_history.md`
+  does not require per-turn human approval. No other file is covered.
+- The entry contains the human prompt and the assistant response verbatim, with the
+  human analysis fields empty.
+- The entry is written before the response is emitted, and the emitted text must match
+  the recorded text.
+- If the write fails, the assistant reports the failure and does not claim the turn is
+  recorded.
+- Only append. Never edit, reorder, renumber, summarize, or curate earlier entries.
+- Turns without an assistant response produce no entry.
+- The rule applies from Iteration 4, which is backfilled together with the first entry
+  written under this rule.
+
+## Consequences
+
+- The audit can no longer silently lose a turn.
+- `prompt_history.md` grows by one entry per turn, including long planning responses.
+  This cost is accepted.
+- Every turn performs one write; a failed write is visible instead of silent.
+- The authorization gate in `AGENTS.md:3.1` keeps applying to every other file.
+- The AI still never fills the human analysis fields.
+
+## Alternatives considered
+
+- Keep per-turn authorization for audit writes: rejected, it is the failure mode this
+  ADR fixes.
+- Append at the end of the session: rejected, turns get lost and reconstruction is not
+  verbatim.
+- Summarize turns to keep the file small: rejected, it violates `SUBMISSION.md:17`.
+- Write the entry after emitting the response: rejected, the response can be emitted
+  and the write forgotten.
+```
+
+## 2. Cambios exactos en `AGENTS.md`
+
+**a) Nueva subsección `3.5.1`, insertada al final de `3.5`** (después de "Los prompts del humano se copian literales, incluidos errores."):
+
+```markdown
+### 3.5.1 Registro inmediato (autorización permanente)
+
+- Toda respuesta del agente se agrega a `prompt_history.md` en la misma iteración,
+  antes de que el humano la lea.
+- Es una autorización permanente y acotada: el append a `prompt_history.md` no requiere
+  aprobación por turno. Ningún otro archivo queda cubierto.
+- El registro se escribe antes de emitir la respuesta, y el texto emitido debe coincidir
+  con el registrado.
+- Si la escritura falla, el agente lo reporta y no afirma que el turno quedó registrado.
+- Solo se agrega al final: nunca se edita, reordena, renumera, resume ni cura lo anterior.
+- Los turnos sin respuesta del agente no generan iteración.
+- La regla aplica desde la Iteración 4, que se rellena junto con la primera entrada
+  escrita bajo esta regla.
+- Ver `adr/0004-immediate-audit-logging.md`.
+```
+
+**b) Fila de la matriz en §4:**
+
+```markdown
+| `prompt_history.md` | Sí, como transcript | Append-only, verbatim, **inmediato en cada respuesta**; campos de análisis humanos. |
+```
+
+**c) Una línea en el checklist de §12** (opcional, pero la hace verificable):
+
+```markdown
+- [ ] `prompt_history.md` actualizado en la misma respuesta.
+```
+
+## 3. Cómo funciona en la práctica (y dónde puede fallar)
+
+- **Antes de emitir, no después.** Compongo la respuesta, la escribo en el archivo y emito exactamente ese texto. Si lo reformulo al final, la auditoría mentiría.
+- **La primera escritura bajo la regla incluye tres entradas**: Iteración 4 (el plan), Iteración 5 (este turno) e Iteración 6 (la respuesta del turno en que autorices). Si no, nace incompleta.
+- **Verbatim incluye tus errores de tipeo**: "asi", "auditoria", "seccion", "realice", "ningun". Se copian tal cual (`AGENTS.md:3.5`).
+- **Fallo de escritura**: si el append falla, lo digo y no afirmo que quedó registrado. No hay reintento silencioso.
+- **Coste real**: cada respuesta larga se duplica (chat + archivo). Es el precio de que nada se pierda; `AGENTS.md:3.5` ya exige pegar las respuestas largas completas.
+- **Conflicto que resuelve**: `3.1` exige autorización para escribir; sin la excepción acotada, la regla nueva sería inaplicable.
+
+## 4. Archivos afectados, riesgo y verificación
+
+| Archivo | Cambio |
+|---|---|
+| `adr/0004-immediate-audit-logging.md` | Nuevo, texto de arriba |
+| `AGENTS.md` | 3 inserciones puntuales (§3.5.1, fila §4, línea §12) |
+| `prompt_history.md` | Append de Iteraciones 4, 5 y 6 |
+
+- **Riesgo**: bajo. No toca código, no ejecuta nada, no toca artefactos humanos. El único riesgo es que el registro quede desincronizado del texto emitido, y eso lo controla el orden de escritura.
+- **Verificación tuya**: `git diff --stat` debe mostrar 3 archivos; `git diff AGENTS.md` debe mostrar solo las 3 inserciones; `grep -c "^### Iteration" prompt_history.md` debe pasar de 3 a 6.
+- **Commit sugerido** (lo escribes tú): límite = estos 3 archivos, separado del plan.
+
+## 5. Plan v2 — decisiones 1–4 como unidades, #5 dentro de U0
+
+| ID | Unidad | Cambio respecto al plan anterior |
+|---|---|---|
+| **U0** | Baseline reproducible **+ decisión #5** | Ampliada: `npm run build` decide si el mismatch Express 4 / `@types/express` 5 es latente o real |
+| U1 | `createApp()` / bootstrap | Sin cambio |
+| U2 | Conexión única + métricas por DAL | Sin cambio |
+| U3 | Harness de tests | Sin cambio |
+| U4 | Tenancy / IDOR | Sin cambio |
+| **U5** | **Decisión 1**: semántica de refunds | Ya era unidad; ahora con ADR explícito |
+| **U6** | **Decisión 2**: contrato de rango de fechas + UI | Ya era unidad |
+| **U7** | **Decisión 3**: formato de `created_at` (ISO UTC) y datos existentes | **Nueva**, antes estaba dentro de U6 |
+| **U8** | **Decisión 4**: alcance del auth placeholder | **Nueva** |
+| U9 | Validación de entrada | Antes U7 |
+| U10 | Contrato de errores JSON | Antes U8 |
+| U11 | XSS en `public/app.js` | Antes U9 |
+| U12 | Gates de arquitectura ejecutables | Antes U10 |
+| U13 | Constraints + índice (opcional) | Sin cambio |
+| U14 | Tipos/deps: aplicar lo que decida U0 | Antes U12 |
+| U15 | `docs/api.md` y `docs/architecture.md` | Antes U13 |
+| U16 | Cierre de entrega | Antes U14 |
+
+Orden recomendado: `U0 → U1 → U2 → U3 → U4 → U7 → U6 → U5 → U8 → U9 → U10 → U11 → U12 → U15 → (U13/U14) → U16`.
+
+Dos cambios de orden respecto a antes, con motivo:
+
+- **U7 antes de U6**: no se puede verificar un contrato `[from, to)` mientras convivan `CURRENT_TIMESTAMP` (`YYYY-MM-DD HH:MM:SS`) y `toISOString()` (`...T...Z`); la comparación lexicográfica ordena distinto. Primero sustrato, después contrato.
+- **U8 después de U5/U6**: el auth placeholder toca 401/404 y la UI; conviene decidirlo cuando la semántica de datos ya está firme, para no reescribir sus tests.
+
+Decisiones pendientes que siguen siendo tuyas antes de U5, U6, U7 y U8: las de la sección 1 de mi mensaje anterior (#1, #2, #3, #4). No las resuelvo yo; cada una se cierra en su unidad con su ADR.
+
+## 6. Autorización que necesito
+
+**¿Autorizas escribir estos 3 archivos con el contenido de las secciones 1 y 2?**
+
+- `adr/0004-immediate-audit-logging.md` (nuevo)
+- `AGENTS.md` (3 inserciones)
+- `prompt_history.md` (append de Iteraciones 4, 5 y 6)
+
+Con un **"autorizo"** procedo a: escribir el ADR, aplicar las 3 inserciones y registrar las tres iteraciones. No toco código, no ejecuto nada, no hago commits. Después abrimos **U0**, que ya incluye la decisión #5 con evidencia del build.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 6 - Creación del ADR-0004, regla 3.5.1 y backfill de la auditoría
+
+- **The prompt:**
+````
+autorizo
+````
+- **What the AI returned:**
+````
+Autorización recibida. Ejecuté los 3 cambios en este orden: ADR → `AGENTS.md` → auditoría.
+
+**1. `adr/0004-immediate-audit-logging.md`** — creado con el texto que autorizaste. Una sola desviación, que declaro: `Status: Proposed` → `Status: Accepted`, porque acabas de aprobar el acuerdo y `adr/0001` establece que el humano aprueba la decisión. Si prefieres `Proposed`, lo revierto.
+
+**2. `AGENTS.md`** — 3 inserciones:
+- `§3.5.1 Registro inmediato (autorización permanente)`, al final de `§3.5`.
+- Fila de `prompt_history.md` en la matriz de `§4`: ahora dice "Append-only, verbatim, **inmediato en cada respuesta**".
+- Línea nueva en el checklist de `§12`: "actualizado en la misma respuesta".
+
+No cambié nada más: ni `§3.1`, ni el registro de aprobación de `§15`, ni el resto del contrato.
+
+**3. `prompt_history.md`** — tres iteraciones nuevas, en orden:
+- **Iteración 4** — tu prompt del plan y mi respuesta completa, la que faltaba.
+- **Iteración 5** — tu prompt sobre el acuerdo de auditoría y las decisiones 1–5, con la propuesta de ADR-0004.
+- **Iteración 6** — este turno: `autorizo` y esta misma respuesta.
+
+Los campos `HUMANO` quedaron vacíos en las tres. No resumí nada y no toqué iteraciones anteriores.
+
+**Una desviación de forma que debo señalar**: las Iteraciones 4 y 5 se registran *después* de haber sido emitidas; no había forma de cumplir el orden nuevo en turnos pasados. Desde la Iteración 6 el orden ya es escribir → emitir.
+
+**Verificación (la corres tú):**
+
+```sh
+git status --short
+git diff --stat
+grep -n '^### Iteration' prompt_history.md
+```
+
+Esperado:
+- `git status --short`: `?? adr/0004-immediate-audit-logging.md`, ` M AGENTS.md`, ` M prompt_history.md`. Son 3 archivos, pero `git diff --stat` solo mostrará 2 porque el ADR está sin trackear.
+- `grep`: 7 coincidencias. Seis son iteraciones reales; la séptima es la línea 452, que está dentro del bloque de la Iteración 1 y no es una iteración nueva.
+
+**Límite de commit sugerido**: estos 3 archivos, separado del plan. El mensaje lo escribes tú.
+
+**Siguiente paso — U0.** Ya no es solo baseline: incluye la decisión #5. Cuando digas, te doy el bloque exacto de comandos y `curl` para que lo corras y pegues la salida. Yo no ejecuto nada.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 7 - PLAN.md como documento vivo del plan
+
+- **The prompt:**
+````
+para quedar claros, genera un archivo PLAN.md con el plan actual, orden e iras actualizando con forme se va cumpliendo el plan o suceden cambios. el nuevo archivo PLAN.md es otro archivo que puedes crear y editar sin estar solicitando mi autorización.
+````
+- **What the AI returned:**
+````
+Hecho. Creé `PLAN.md` y lo dejé como documento vivo.
+
+**Qué contiene**: las 17 unidades (U0–U16) en orden de ejecución, dependencias, prioridad, estado, las 5 decisiones abiertas, el índice de ADR y un change log al final que actualizaré en cada turno.
+
+**Idioma**: está en inglés. No es estilo: `adr/0002` obliga a que todo contenido generado por IA dentro del repo vaya en inglés, documentación incluida. Si lo quieres en español hay que superseder `adr/0002` con un ADR nuevo; dime y lo propongo.
+
+**Lo que todavía no puedo hacer**: dejarlo escrito en las reglas. `AGENTS.md:3.8` exige un ADR para cada acuerdo nuevo, y crear ese ADR requiere tu autorización explícita. Sin eso, el permiso vive solo en esta sesión y el próximo agente o modelo volverá a pedirte autorización — el mismo fallo que arreglamos con ADR-0004.
+
+Propuesta, `adr/0005-living-plan.md`:
+
+```markdown
+# ADR-0005: Maintain a living plan in PLAN.md
+
+- **Status:** Proposed
+- **Date:** 2026-12-01
+- **Deciders:** Human (Erick Laureano Lechuga) and AI assistant
+- **Supersedes:** none
+
+## Context
+
+The unit plan was proposed in chat only. Chat is not durable: a new session, agent, or
+model cannot see the order, the dependencies, or what is already done. `AGENTS.md:3.1`
+requires explicit authorization before writing any file, which makes a continuously
+updated plan impractical.
+
+## Decision
+
+- `PLAN.md` is the single source of truth for the unit plan, its order, and its status.
+- The AI may create and edit `PLAN.md` at any time without per-turn authorization.
+- This authorization covers `PLAN.md` only. Every other file keeps the gate in
+  `AGENTS.md:3.1`.
+- `PLAN.md` records unit id, scope, priority, status, dependencies, related ADR, and open
+  decisions.
+- `PLAN.md` is updated in the same turn a unit changes state, before the response is
+  emitted.
+- `PLAN.md` is written in English, following `adr/0002-language-policy.md`.
+- `PLAN.md` does not replace `AGENTS.md`, the ADRs, or the human-written artifacts.
+
+## Consequences
+
+- The plan survives session and model changes.
+- One more file changes on most turns; accepted.
+- The plan can drift from reality if it is not updated; the same-turn rule mitigates it.
+- `PLAN.md` is not a delivery artifact and is not scored as one.
+
+## Alternatives considered
+
+- Keep the plan in chat only: rejected, it is not durable.
+- Use GitHub issues: rejected, requires network and accounts, out of scope.
+- Put the plan inside `AGENTS.md`: rejected, it mixes a stable contract with volatile
+  state.
+```
+
+**Un cambio en `AGENTS.md`** (1 fila en la matriz de autoría de §4):
+
+```markdown
+| `PLAN.md` | Sí, sin autorización por turno | Documento vivo del plan; inglés; no sustituye a `AGENTS.md` ni a los ADR. |
+```
+
+**¿Autorizas crear `adr/0005-living-plan.md` y añadir esa fila?**
+
+Si dices "autorizo", lo hago y el siguiente turno es U0.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 8 - ADR-0005 aceptado y PLAN.md en la matriz de autoría
+
+- **The prompt:**
+````
+autorizo
+````
+- **What the AI returned:**
+````
+Autorización recibida. Tres cambios, más la auditoría.
+
+**1. `adr/0005-living-plan.md`** — creado con el texto aprobado. Igual que con el 0004: `Status: Proposed` → `Status: Accepted`, porque acabas de aprobarlo.
+
+**2. `AGENTS.md`** — una fila nueva en la matriz de §4, entre `prompt_history.md` y `adr/*.md`:
+
+```markdown
+| `PLAN.md` | Sí, sin autorización por turno | Documento vivo del plan; inglés; no sustituye a `AGENTS.md` ni a los ADR. |
+```
+
+**3. `PLAN.md`** — actualizado en el mismo turno, como manda el ADR que acaba de entrar:
+- `0005` pasa a `accepted` en el índice de ADR.
+- `Last updated` → Iteration 8.
+- Change log con la entrada de este turno.
+
+**Numeración desde aquí**: 0006 app factory, 0007 conexión única, 0008 refunds, 0009 rango de fechas, 0010 formato de timestamp, 0011 auth, 0012 gates. Ningún número queda reservado hasta que el archivo exista.
+
+**Estado del plan**: 17 unidades, todas `pending`, próxima U0, nada bloqueado.
+
+**Verificación (la corres tú):**
+
+```sh
+git status --short
+git diff AGENTS.md | grep PLAN.md
+sed -n '1,8p' adr/0005-living-plan.md
+```
+
+Esperado: 5 entradas en `git status` — 2 modificados (`AGENTS.md`, `prompt_history.md`) y 3 sin trackear (`PLAN.md`, `adr/0004-...`, `adr/0005-...`). Cuatro son de este turno; `adr/0004` viene de la Iteración 6.
+
+**Límite de commit sugerido**: los 5 archivos juntos. Si quieres dos commits, el segundo tendría que separar hunks de `AGENTS.md` con `git add -p`; es tu llamada, no mía.
+
+**Siguiente paso — U0.** Dime "autorizo U0" y te paso el bloque de comandos y `curl` para que lo corras y pegues la salida. Ahí se resuelve también la decisión D5.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
