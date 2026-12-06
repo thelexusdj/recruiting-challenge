@@ -94,3 +94,19 @@ test('http: another merchant gets 404, not 403', async () => {
   assert.equal(res.status, 404);
   assert.deepEqual(await res.json(), { error: 'not_found' });
 });
+
+test('http: a reversed date range is rejected', async () => {
+  const query = `from=${encodeURIComponent('2026-12-02T00:00:00.000Z')}&to=${encodeURIComponent(
+    '2026-12-01T00:00:00.000Z',
+  )}`;
+
+  for (const path of ['/api/orders', '/api/revenue']) {
+    const res = await fetch(`${baseUrl}${path}?${query}`, {
+      headers: { 'X-Merchant-Id': OWNER },
+    });
+
+    assert.equal(res.status, 400, path);
+    const body = (await res.json()) as { error: string };
+    assert.equal(body.error, 'invalid_date_range', path);
+  }
+});

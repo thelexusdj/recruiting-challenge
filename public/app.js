@@ -23,17 +23,23 @@ function startOfLocalDay(epochMs) {
   return date.getTime();
 }
 
+// Closed ranges include `to`, so the end of a day is the last millisecond, not the next
+// midnight (ADR-0013).
+function endOfLocalDay(epochMs) {
+  return startOfLocalDay(epochMs) + 24 * 60 * 60 * 1000 - 1;
+}
+
 async function refresh() {
   const summary = await api('/api/metrics/summary');
   totalOrdersEl.textContent = summary.total_orders ?? '—';
   uniqueCustomersEl.textContent = summary.unique_customers ?? '—';
   avgOrderEl.textContent = money(summary.avg_order_value_cents ?? 0);
 
-  // Last 30 local calendar days, including today. The range is half-open:
-  // [start of (today - 29 days), start of tomorrow).
+  // Last 30 local calendar days, including today. The range is closed, so `to` is the
+  // last millisecond of today: [start of (today - 29 days), end of today] (ADR-0013).
   const now = Date.now();
   const from = startOfLocalDay(now - 29 * 24 * 60 * 60 * 1000);
-  const to = startOfLocalDay(now) + 24 * 60 * 60 * 1000;
+  const to = endOfLocalDay(now);
   const revenue = await api(`/api/revenue?from=${isoFrom(from)}&to=${isoFrom(to)}`);
   revenue30dEl.textContent = money(revenue.revenue_cents ?? 0);
 

@@ -8,9 +8,9 @@ export const revenueRouter = Router();
 /**
  * GET /api/revenue?from=<ISO>&to=<ISO>
  *
- * Returns total revenue for the authenticated merchant in the half-open range
- * `[from, to)`. Bounds are canonical ISO 8601 UTC; responses echo the normalized
- * bounds that were applied (ADR-0007).
+ * Returns total revenue for the authenticated merchant in the closed range
+ * `[from, to]`. Bounds are canonical ISO 8601 UTC; responses echo the normalized
+ * bounds that were applied (ADR-0007, superseded by ADR-0013 for the range shape).
  */
 revenueRouter.get(
   '/',
@@ -23,6 +23,13 @@ revenueRouter.get(
         error: 'invalid_date_range',
         detail:
           'from and to are required as canonical ISO 8601 UTC timestamps, e.g. 2026-12-01T00:00:00.000Z',
+      });
+      return;
+    }
+    if (from > to) {
+      res.status(400).json({
+        error: 'invalid_date_range',
+        detail: 'from must be earlier than or equal to to',
       });
       return;
     }

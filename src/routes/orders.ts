@@ -40,6 +40,13 @@ ordersRouter.get(
       });
       return;
     }
+    if (from !== undefined && to !== undefined && from > to) {
+      res.status(400).json({
+        error: 'invalid_date_range',
+        detail: 'from must be earlier than or equal to to',
+      });
+      return;
+    }
 
     const orders = ordersDal.listByMerchant(tenant.merchantId, {
       from,

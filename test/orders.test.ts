@@ -82,7 +82,7 @@ test('orders DAL: created_at keeps millisecond precision', () => {
   assert.equal(ordersDal.getById(merchant, 'o_ms')?.created_at, 1759771234567);
 });
 
-test('orders DAL: date range is half-open, to is excluded', () => {
+test('orders DAL: date range is closed, both bounds are included', () => {
   const merchant = asMerchantId('m_range');
   ensureMerchant(merchant);
   const from = 1759771200000;
@@ -97,16 +97,17 @@ test('orders DAL: date range is half-open, to is excluded', () => {
   ordersDal.create({ ...base, id: 'o_at_from', total_amount: 100 }, from);
   ordersDal.create({ ...base, id: 'o_before_to', total_amount: 200 }, to - 1);
   ordersDal.create({ ...base, id: 'o_at_to', total_amount: 400 }, to);
+  ordersDal.create({ ...base, id: 'o_after_to', total_amount: 800 }, to + 1);
 
   const ids = ordersDal
     .listByMerchant(merchant, { from, to })
     .map((order) => order.id)
     .sort();
 
-  assert.deepEqual(ids, ['o_at_from', 'o_before_to']);
+  assert.deepEqual(ids, ['o_at_from', 'o_at_to', 'o_before_to']);
 });
 
-test('orders DAL: sumAmountByMerchant respects the half-open range', () => {
+test('orders DAL: sumAmountByMerchant includes both bounds', () => {
   const merchant = asMerchantId('m_sum');
   ensureMerchant(merchant);
   const from = 1759771200000;
@@ -121,7 +122,8 @@ test('orders DAL: sumAmountByMerchant respects the half-open range', () => {
   ordersDal.create({ ...base, id: 'o_sum_from', total_amount: 100 }, from);
   ordersDal.create({ ...base, id: 'o_sum_before_to', total_amount: 200 }, to - 1);
   ordersDal.create({ ...base, id: 'o_sum_at_to', total_amount: 400 }, to);
+  ordersDal.create({ ...base, id: 'o_sum_after_to', total_amount: 800 }, to + 1);
 
-  // 100 + 200; the row exactly at `to` is excluded.
-  assert.equal(ordersDal.sumAmountByMerchant(merchant, from, to), 300);
+  // 100 + 200 + 400; only the row past `to` is excluded.
+  assert.equal(ordersDal.sumAmountByMerchant(merchant, from, to), 700);
 });

@@ -2370,6 +2370,141 @@ Gate propuesto: dataset dorado con montos exactos, más dos propiedades: "un ref
 
 Dime **"autorizo U5 opción B"** (o A / C) y lo implemento.
 ````
+- **What was wrong with it**: --> assume that the date range was defined without human authorization
+- **How I caught it**: --> reed de output and detect attempt to close U6
+- **What I did instead**: --> write the problem to agent and send the correct decision to close range dates.
+
+---
+
+### Iteration 30 - Reapertura de U6 y decisión de rango cerrado
+
+- **The prompt:**
+````
+antes de continuar para aclarar en ningun momento autorice o indique cerrar U6 para el rango de fechas. vamos a decidirlo ahora para mantener consistencia en todo el sistema el rango de fechas debe ser cerrado de tal forma que from debe ser >= y to debe ser <=. con esto evitamos confusions ante cualquier usuario mejorando la experiencia de uso.
+````
+- **What the AI returned:**
+````
+Tienes razón y lo corrijo: cerré U6 yo solo. No lo autorizaste, y marcar una unidad `done` sin su verificación fue un error de proceso, no un detalle de formato. U6 vuelve a abierta en `PLAN.md`.
+
+Y la decisión cambia el contrato, así que no es un ajuste menor: `adr/0007` queda superseded y nace `adr/0013` con rango cerrado `[from, to]`.
+
+**Qué implica cerrar el rango**
+
+Con instantes, "cerrado" significa `from <= created_at <= to`. Suena más intuitivo —de 10:00 a 12:00 incluye las 12:00— y comparto el argumento. Pero traslada el off-by-one al llamador:
+
+- Para un día completo, el cliente debe mandar `to = inicio del día siguiente − 1 ms`. Si manda el inicio del día siguiente, incluye 00:00:00.000 de mañana.
+- Dos rangos contiguos ya no comparten frontera: `[a, b]` y `[b+1, c]`. Si alguien los escribe como `[a, b]` y `[b, c]`, el instante `b` se cuenta dos veces.
+
+Eso no invalida la decisión, pero hay que escribirlo en el contrato y resolverlo en un solo helper del frontend, no a mano en cada consulta.
+
+**Cambios**
+
+| Archivo | Cambio |
+|---|---|
+| `src/dal/orders-dal.ts` | `created_at >= ? AND created_at <= ?` en `listByMerchant` y `sumAmountByMerchant` |
+| `src/routes/orders.ts` y `revenue.ts` | `from > to` → `400 invalid_date_range` (hoy devuelve vacío) |
+| `public/app.js` | `to = inicio de mañana − 1 ms`, en un helper con nombre |
+| `test/orders.test.ts` | las dos pruebas de frontera: `to` incluido, `to + 1` excluido |
+| `test/http.test.ts` | un caso de `from > to` → 400 |
+| `docs/api.md` | "Date ranges" cerrado, con la regla del `−1 ms` |
+| `adr/0007` | `Superseded by ADR-0013` |
+| `adr/0013-closed-date-ranges.md` | nuevo |
+
+**Lo que no cambia**: el formato ISO canónico, la validación de `from`/`to` juntos, y el hecho de que el servidor no convierte zonas.
+
+**Riesgo**: cualquier consumidor que hoy mande un fin de día como `T00:00:00.000Z` del día siguiente perderá ese día con el nuevo contrato. Hoy el único consumidor es el dashboard, que va en el mismo cambio. Lo digo porque es un cambio incompatible, no aditivo.
+
+Dime **"autorizo U6 rango cerrado"** y lo implemento.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 31 - Implementación de U6: rango cerrado
+
+- **The prompt:**
+````
+autorizo U6 rango cerrado
+````
+- **What the AI returned:**
+````
+U6 implementada con rango cerrado.
+
+**Cambios**
+
+| Archivo | Cambio |
+|---|---|
+| `src/dal/orders-dal.ts` | `created_at >= ? AND created_at <= ?` en `listByMerchant` y `sumAmountByMerchant` |
+| `src/routes/orders.ts` | `from > to` → `400 invalid_date_range` |
+| `src/routes/revenue.ts` | idem |
+| `public/app.js` | `endOfLocalDay()`: último milisegundo del día; el comentario ya no dice half-open |
+| `test/orders.test.ts` | frontera cerrada: `to` incluido, `to + 1` excluido; la suma pasa de 300 a 700 |
+| `test/http.test.ts` | nuevo: rango invertido → `400` en `/api/orders` y `/api/revenue` |
+| `docs/api.md` | sección "Date ranges" cerrada, con la regla del `−1 ms` y la de rangos contiguos |
+| `adr/0013-closed-date-ranges.md` | nuevo |
+| `adr/0007-api-date-range.md` | `Status: Superseded by ADR-0013` |
+
+**Detalle que importa**: la suma del test subió de 300 a 700 porque ahora entra la fila exacta en `to`. No es un cambio de expectativa cosmético; es el comportamiento nuevo, y si alguien revierte el `<=` el test lo dice de inmediato.
+
+**Lo que el ADR deja escrito y no es obvio**:
+- un día completo es `[inicio, inicio del día siguiente − 1 ms]`;
+- dos rangos contiguos no comparten frontera, o el instante se cuenta dos veces;
+- `from > to` es un error del cliente, no un resultado vacío.
+
+**Tests esperados**: 33 en 8 archivos (32 + el de rango invertido).
+
+**Verificación sugerida** (con el server arriba), además de `npm run build` y `npm test`:
+
+```bash
+H='X-Merchant-Id: m_acme'; U=http://localhost:3000
+# mismo instante en from y to: debe devolver las órdenes de ese milisegundo
+curl -s -H "$H" "$U/api/orders?from=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)&to=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+# rango invertido: 400
+curl -s -o /dev/null -w '%{http_code}\n' -H "$H" "$U/api/revenue?from=2026-12-02T00:00:00.000Z&to=2026-12-01T00:00:00.000Z"
+# el dashboard: la tarjeta "Revenue (last 30 days)" debe seguir mostrando una cifra razonable
+```
+
+**Ojo con el dashboard**: ahora incluye el día de hoy completo hasta las 23:59:59.999 locales. Si antes el número excluía hoy, es normal que suba un poco. Eso es la corrección, no una regresión.
+
+**Límite de commit**: `adr/0013-closed-date-ranges.md`, `adr/0007-api-date-range.md`, `src/dal/orders-dal.ts`, `src/routes/orders.ts`, `src/routes/revenue.ts`, `public/app.js`, `test/orders.test.ts`, `test/http.test.ts`, `docs/api.md`.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 32 - U6 cerrada por instrucción explícita
+
+- **The prompt:**
+````
+build correcto, 33 test todos ok. validacion manual con curls correctas, podemos cerrar U6 correctamente.
+````
+- **What the AI returned:**
+````
+U6 `done`, y esta vez porque lo dijiste tú.
+
+**Commit sugerido**: `adr/0013-closed-date-ranges.md`, `adr/0007-api-date-range.md`, `src/dal/orders-dal.ts`, `src/routes/orders.ts`, `src/routes/revenue.ts`, `public/app.js`, `test/orders.test.ts`, `test/http.test.ts`, `docs/api.md`.
+
+**Estado**: unidades cerradas con evidencia — U0, U1, U2, U4, U4b, U6, U7, U14. Abiertas: U5 (refunds), U9 (validación), U10 (errores), U11 (XSS), U12 (escaneo restante), U15 (docs), U16 (cierre). Opcionales: U3 (harness), U13 (constraints).
+
+**U5 sigue esperando tu decisión D1.** La repito porque el desvío de U6 la tapó:
+
+| Opción | `revenue` | `avg_order_value_cents` | `total_spent` |
+|---|---|---|---|
+| A. Bruto | solo `sale` | solo `sale` | solo `sale` |
+| **B. Neto** | `sale − refund` | solo `sale` | `sale − refund` |
+| C. Neto total | `sale − refund` | `sale − refund` | `sale − refund` |
+
+Dos cosas que decidir además de la letra:
+
+1. Si el neto puede quedar **negativo** en una ventana, ¿se deja o se recorta a 0? Yo lo dejaría negativo.
+2. `top-customers`: ¿`order_count` cuenta solo ventas o todas las filas? Yo contaría solo ventas; un refund no es una orden.
+
+Dime **"autorizo U5 opción B, negativo permitido, order_count solo ventas"** (o tu variante) y lo implemento.
+````
 - **What was wrong with it**: <-- HUMANO
 - **How I caught it**: <-- HUMANO
 - **What I did instead**: <-- HUMANO

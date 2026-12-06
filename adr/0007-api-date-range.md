@@ -1,6 +1,6 @@
 # ADR-0007: Speak ISO 8601 UTC at the HTTP boundary
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0013
 - **Date:** 2026-12-06
 - **Deciders:** Human (Erick Laureano Lechuga) and AI assistant
 - **Supersedes:** none

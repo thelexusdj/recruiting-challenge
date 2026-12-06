@@ -45,7 +45,7 @@ export const ordersDal = {
       return db
         .prepare(
           `SELECT * FROM orders
-           WHERE merchant_id = ? AND created_at >= ? AND created_at < ?
+           WHERE merchant_id = ? AND created_at >= ? AND created_at <= ?
            ORDER BY created_at DESC
            LIMIT ?`,
         )
@@ -83,15 +83,15 @@ export const ordersDal = {
   },
 
   /**
-   * Sum total_amount over a half-open range `[from, to)` for a merchant.
-   * Bounds are epoch milliseconds, UTC. Used by the revenue endpoint.
+   * Sum total_amount over a closed range `[from, to]` for a merchant.
+   * Bounds are epoch milliseconds, UTC and both are inclusive (ADR-0013).
    */
   sumAmountByMerchant(merchantId: MerchantId, from: number, to: number): number {
     const row = readConnection()
       .prepare(
         `SELECT COALESCE(SUM(total_amount), 0) AS total
          FROM orders
-         WHERE merchant_id = ? AND created_at >= ? AND created_at < ?`,
+         WHERE merchant_id = ? AND created_at >= ? AND created_at <= ?`,
       )
       .get(merchantId, from, to) as { total: number };
     return row.total;

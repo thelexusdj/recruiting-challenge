@@ -19,8 +19,14 @@ not exist returns `401 { "error": "unknown_merchant" }`. Errors use the shape
 
 ## Date ranges
 
-Ranges are half-open: `from` is inclusive, `to` is exclusive. Both must be sent together;
-a half-specified range returns `400 { error: "incomplete_date_range" }`.
+Ranges are closed: `from` and `to` are both inclusive (`from <= created_at <= to`). Both
+must be sent together; a half-specified range returns `400 { error: "incomplete_date_range" }`.
+A range where `from` is later than `to` returns `400 { error: "invalid_date_range" }`, even
+when `from` equals `to`.
+
+To select a full calendar day, send the first millisecond of the day as `from` and the last
+millisecond as `to`: `to = start of the next day − 1 ms`. Consecutive ranges must not share a
+bound — `[a, b]` then `[b + 1 ms, c]` — or the shared instant is counted twice.
 
 ## `GET /api/health`
 
