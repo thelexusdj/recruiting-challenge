@@ -1103,3 +1103,63 @@ Esperado: 5 entradas en `git status` — 2 modificados (`AGENTS.md`, `prompt_his
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 9 - Alineación de dependencias de desarrollo con Express 4
+
+- **The prompt:**
+````
+he eliminado package-lock.json para instalar las dependencias correctas, revisa las dependencias productivas en @package.json y actualiza las dependencias de desarrollo a las que sean compatibles
+
+Adjunto: package.json (versión previa al cambio de esta iteración).
+
+(Nota del agente: el mensaje llegó repetido tres veces en el mismo turno; se registra una sola vez.)
+````
+- **What the AI returned:**
+````
+Revisé las dependencias y el entorno antes de tocar nada.
+
+**Entorno real**: Node **v24.23.0**, npm 11.21.3. `engines` declara `>=20`, así que el runtime real es más nuevo que el piso declarado; eso importa para los tipos, y lo trato abajo.
+
+**Dependencias productivas — no las toco:**
+- `express ^4.21.0`: correcto y en mantenimiento. Saltar a Express 5 no es una actualización de tipos, es una migración de routing y manejo de errores asíncronos. Fuera de alcance.
+- `better-sqlite3 ^11.3.0`: el caret ya resuelve a la última 11.x, así que no hay nada que subir sin cambiar de major. **Riesgo a observar**: en Node 24 (ABI 137) un `^11` puede no traer prebuild y compilar desde fuente; si tu `npm install` falla o tarda, esa es la causa. Con la salida decidimos; pasar a 12.x es cambio de dependencia productiva y necesita tu decisión.
+
+**Dependencias de desarrollo — un cambio real:**
+
+```diff
+-    "@types/express": "^5.0.0",
++    "@types/express": "^4.17.21",
+```
+
+Es el mismatch de `package.json:20`: `@types/express` 5 describe la API de Express 5, no la 4 que está instalada. Hoy compila por compatibilidad estructural, pero cualquier firma nueva de 5 que se use no existirá en runtime, y el compilador no lo va a decir. Alinearlo a 4.17.x es lo mínimo correcto.
+
+El resto queda igual, con motivo:
+- `@types/better-sqlite3 ^7.6.11` — acompaña a better-sqlite3 11.x.
+- `@types/node ^22.7.0` — no rompe con Node 24, pero no conoce sus APIs nuevas. Lo dejo porque `engines` declara `>=20` y subirlo a `^24` permitiría compilar código que falla en 20. Si quieres tipos exactos al runtime, hay que subir también `engines`: proponlo aparte y lo hago.
+- `cross-env ^10.1.0` — requiere Node >=20, cumple.
+- `tsx ^4.19.0` y `typescript ^5.6.0` — el caret ya resuelve a la última 4.x / 5.x.
+
+**Sobre borrar `package-lock.json`**: entiendo el motivo, pero sin lock el install deja de ser reproducible y cada máquina resuelve un árbol distinto. Recomendación: tras `npm install`, commitea el lock regenerado junto con `package.json`. Es tu decisión.
+
+**Comandos para ti** (yo no ejecuto):
+
+```sh
+npm install
+npm run build
+npm test
+```
+
+Qué espero de cada uno:
+- `npm install` regenera `package-lock.json` y crea `node_modules/`.
+- `npm run build` compila con los tipos de Express 4. Si aparece un error de tipos, es que algo del código dependía de la firma de 5: lo vemos en U0.
+- `npm test` sigue en verde con los 2 tests de DAL.
+
+**Verificación del diff**: `git diff package.json` debe mostrar exactamente una línea cambiada.
+
+**Plan**: marqué **U14** como `in progress` y **D5** como resuelto en su parte de tipos, pendiente de la evidencia del build. Adelanté U14 antes de U0 a tu pedido; queda en `PLAN.md`.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---

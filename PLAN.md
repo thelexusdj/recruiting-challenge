@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-01 (Iteration 8).
+- **Last updated:** 2026-12-06 (Iteration 9).
 
 ## How to read this file
 
@@ -23,6 +23,8 @@ truth for unit order, dependencies, and status.
 ## Current position
 
 - **Next unit:** U0 — reproducible baseline.
+- **In flight:** U14 (dependency alignment), pulled forward at human request on
+  2026-12-06, before U0. `package.json` is updated; human verification is pending.
 - **Blocked by:** nothing.
 - **Scope:** quality issues and documentation only. No feature from the `README.md`
   menu (A, B, C, or a fourth option) is part of this plan.
@@ -33,7 +35,7 @@ Listed in execution order, not in numeric order.
 
 | ID | Unit | Priority | Status | Depends on | ADR |
 |---|---|---|---|---|---|
-| U0 | Reproducible baseline + decision D5 (`@types/express`) | core | pending | — | — |
+| U0 | Reproducible baseline + build evidence for D5 | core | pending | — | — |
 | U1 | Extract `createApp()` from `server.ts` | core | pending | U0 | app factory |
 | U2 | Single SQLite connection; metrics through the DAL | core | pending | U1 | single connection |
 | U3 | Test harness: isolated DB, fixtures, HTTP client | core | pending | U1, U2 | — |
@@ -48,7 +50,7 @@ Listed in execution order, not in numeric order.
 | U12 | Executable architecture gates | core | pending | U2, U11 | gate strategy |
 | U15 | `docs/api.md` and `docs/architecture.md` | core | pending | U0–U12 | — |
 | U13 | DB constraints + composite index | optional | pending | U5, U9 | — |
-| U14 | Type/dependency hygiene | optional | pending | U0 | — |
+| U14 | Type/dependency hygiene | optional | in progress | — | — |
 | U16 | Close-out: gates, audit, commit boundaries, browser check | core | pending | U15 | — |
 
 ## Open decisions
@@ -61,7 +63,7 @@ Each decision closes inside its unit and is recorded in an ADR before implementa
 | D2 | Is the range `[from, to)` or `[from, to]`? Who normalizes `to`? | U6 | open |
 | D3 | `CURRENT_TIMESTAMP` (`YYYY-MM-DD HH:MM:SS`) vs `toISOString()` (`...T...Z`): unify to UTC ISO? What happens to existing rows? | U7 | open |
 | D4 | Keep the `X-Merchant-Id` placeholder as-is, or validate that the merchant exists? | U8 | open |
-| D5 | Express 4 runtime with `@types/express` 5: fix or document? | U0 | resolved by build evidence in U0 |
+| D5 | Express 4 runtime with `@types/express` 5: fix or document? | U14 | resolved: dev types aligned to Express 4; build evidence pending |
 
 ## ADRs
 
@@ -94,3 +96,7 @@ authorized does not reserve a number for later units.
 - **2026-12-01 (Iteration 8):** `adr/0005-living-plan.md` accepted and `PLAN.md` added to
   the authorship matrix in `AGENTS.md`. Standing edit authorization is now recorded, not
   only granted in chat.
+- **2026-12-06 (Iteration 9):** U14 pulled forward before U0. `@types/express` moved from
+  `^5.0.0` to `^4.17.21` to match the installed Express 4. D5 closed on the type side;
+  build evidence still pending. `package-lock.json` was deleted by the human, so installs
+  are not reproducible until the regenerated lock is committed.
