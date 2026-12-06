@@ -8,8 +8,9 @@
   and starts listening.
 - **`db.ts`** — SQLite connection, schema, and the schema-version guard. Single shared
   `db` instance; nothing else opens a connection.
-- **`auth.ts`** — request identity. Today it trusts the `X-Merchant-Id` header; a real
-  signed token would replace it without changing the call sites.
+- **`auth.ts`** — request identity. Reads `X-Merchant-Id`, rejects unknown merchants, and
+  resolves it into a `TenantContext`. A signed token would replace this file and nothing
+  else. See `adr/0010-auth-identity-validation.md`.
 - **`dal/`** — data-access layer. Order queries go through `ordersDal` so tenancy
   filters, auditing, and caching have one home. `metrics.ts` still opens its own
   connection and issues its own SQL; that is outstanding work.
@@ -40,13 +41,23 @@ reversed; it does not by itself reverse the sale row.
 
 ## Tenancy
 
-Every order query filters by `merchant_id` inside `ordersDal`; routes never build that
-filter themselves. A foreign row and a missing row produce the same `404`, so a caller
-cannot use the endpoint to discover whether an id exists in another account. See
-`adr/0008-tenant-scoping.md`.
+Tenant scoping is a contract in three layers (ADR-0009).
 
-The rule is enforced by two tests: a behavioral matrix over the read functions and a
-source scan that fails when a query reads `orders` without `merchant_id`.
+- **Type.** `MerchantId` is a branded string produced only by `asMerchantId` in the
+  identity layer. DAL signatures take `MerchantId`, so a request-supplied string does not
+  compile.
+- **Structure.** Only `db.ts` (DDL), `dal/orders-dal.ts` and `scripts/seed.ts` may name the
+  `orders` table in SQL, and every DAL statement touching it must carry `merchant_id`.
+  `routes/metrics.ts` is a temporary exception until its SQL moves to the DAL (U2).
+- **HTTP edge.** `withTenant(handler)` hands the handler a resolved `TenantContext` and
+  answers `401` if none exists, so a router mounted without the auth middleware cannot run
+  unscoped.
+
+A foreign row and a missing row produce the same `404`, so a caller cannot use the endpoint
+to discover whether an id exists in another account.
+
+The rules are enforced by `test/tenancy.test.ts`: a behavioral matrix over the read
+functions plus two repository scans.
 
 ## Timestamps
 

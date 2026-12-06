@@ -1,4 +1,5 @@
 import { db } from '../db.js';
+import type { MerchantId } from '../lib/tenant.js';
 
 export interface OrderRow {
   id: string;
@@ -22,7 +23,7 @@ export interface OrderRow {
  */
 export const ordersDal = {
   listByMerchant(
-    merchantId: string,
+    merchantId: MerchantId,
     opts: { from?: number; to?: number; limit?: number } = {},
   ): OrderRow[] {
     const limit = opts.limit ?? 100;
@@ -41,13 +42,16 @@ export const ordersDal = {
       .all(merchantId, limit) as OrderRow[];
   },
 
-  getById(merchantId: string, id: string): OrderRow | undefined {
+  getById(merchantId: MerchantId, id: string): OrderRow | undefined {
     return db
       .prepare(`SELECT * FROM orders WHERE merchant_id = ? AND id = ?`)
       .get(merchantId, id) as OrderRow | undefined;
   },
 
-  create(order: Omit<OrderRow, 'created_at'>, createdAt: number = Date.now()): OrderRow {
+  create(
+    order: Omit<OrderRow, 'created_at' | 'merchant_id'> & { merchant_id: MerchantId },
+    createdAt: number = Date.now(),
+  ): OrderRow {
     db.prepare(
       `INSERT INTO orders (id, merchant_id, customer_email, total_amount, type, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -67,7 +71,7 @@ export const ordersDal = {
    * Sum total_amount over a half-open range `[from, to)` for a merchant.
    * Bounds are epoch milliseconds, UTC. Used by the revenue endpoint.
    */
-  sumAmountByMerchant(merchantId: string, from: number, to: number): number {
+  sumAmountByMerchant(merchantId: MerchantId, from: number, to: number): number {
     const row = db
       .prepare(
         `SELECT COALESCE(SUM(total_amount), 0) AS total

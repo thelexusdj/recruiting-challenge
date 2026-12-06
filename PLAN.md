@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-06 (Iteration 18).
+- **Last updated:** 2026-12-06 (Iteration 22).
 
 ## How to read this file
 
@@ -23,9 +23,9 @@ truth for unit order, dependencies, and status.
 
 ## Current position
 
-- **Next unit:** U2 — single SQLite connection; metrics through the DAL. Recommended ahead
-  of U1: `src/routes/metrics.ts:4-5` opens a second connection that any HTTP test would
-  import. Then U1, then U3.
+- **Next unit:** U2 — single SQLite connection; metrics through the DAL. Awaiting
+  authorization. It also removes the last `TEMPORARY` entry from the orders-SQL allowlist.
+- **Then:** U1 (app factory), U3 (harness).
 - **Awaiting commit:** U4 is verified but not committed. U7 and the evidence note are in
   `43ed7c5` and `9a73491`.
 - **Scope:** quality issues and documentation only. No feature from the `README.md`
@@ -39,13 +39,13 @@ Listed in execution order, not in numeric order.
 |---|---|---|---|---|---|
 | U0 | Reproducible baseline of the remaining issues | core | done | — | — |
 | U1 | Extract `createApp()` from `server.ts` | core | pending | U0 | app factory |
-| U2 | Single SQLite connection; metrics through the DAL | core | pending | — | 0009 single connection |
+| U2 | Single SQLite connection; metrics through the DAL | core | pending | — | single connection |
 | U3 | Test harness: isolated DB, fixtures, HTTP client | core | pending | U1, U2 | — |
 | U4 | Tenancy / IDOR in `GET /api/orders/:id` | core | done | U3 | 0008 tenant scoping |
+| U4b | Tenant contract: brand the merchant id, scan all of `src/`, drop the `!` assertions | core | done | U4 | 0009 tenant contract, 0010 auth validation |
 | U7 | Decision D3: `created_at` storage format | core | done | U3 | 0006 timestamp storage, 0007 date range |
 | U6 | Decision D2: date-range contract + dashboard window | core | pending | U3, U7 | date range |
 | U5 | Decision D1: refund semantics in revenue and metrics | core | pending | U3 | refund semantics |
-| U8 | Decision D4: auth placeholder scope | core | pending | U3 | auth scope |
 | U9 | Input validation at the edge | core | pending | U3 | — |
 | U10 | JSON error contract | core | pending | U1 | — |
 | U11 | XSS in `public/app.js` | core | pending | — | — |
@@ -64,7 +64,7 @@ Each decision closes inside its unit and is recorded in an ADR before implementa
 | D1 | Is revenue gross sales, or sales minus refunds? Does a refund subtract its amount? | U5 | open |
 | D2 | Is the range `[from, to)` or `[from, to]`? Who normalizes `to`? | U7 | resolved: option C (ISO in, ISO out, epoch storage), half-open `[from, to)`; ADR-0007 |
 | D3 | `CURRENT_TIMESTAMP` (`YYYY-MM-DD HH:MM:SS`) vs `toISOString()` (`...T...Z`): unify to UTC ISO? What happens to existing rows? | U7 | resolved: INTEGER epoch ms, UTC, reseed required; ADR-0006 |
-| D4 | Keep the `X-Merchant-Id` placeholder as-is, or validate that the merchant exists? | U8 | open |
+| D4 | Keep the `X-Merchant-Id` placeholder as-is, or validate that the merchant exists? | U4b | resolved: unknown merchants rejected at the identity layer; tokens out of scope; ADR-0010 |
 | D5 | Express 4 runtime with `@types/express` 5: fix or document? | U14 | resolved: `@types/express` 4.17.25, build passes (commit 7adb452) |
 
 ## ADRs
@@ -79,6 +79,8 @@ Each decision closes inside its unit and is recorded in an ADR before implementa
 | 0006 | Store timestamps as Unix epoch milliseconds in UTC | accepted |
 | 0007 | Speak ISO 8601 UTC at the HTTP boundary | accepted |
 | 0008 | Tenant scoping is a DAL invariant | accepted |
+| 0009 | Make tenant scoping a compiler and repository contract | accepted |
+| 0010 | Reject unknown merchants at the identity layer | accepted |
 
 ADR numbers are assigned when the file is created, so a proposal that is not yet
 authorized does not reserve a number for later units.
@@ -119,6 +121,7 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
 | 2026-12-06 | U14 | `npm run build` passes with `@types/express` 4.17.25, installed from the regenerated lock (`better-sqlite3` 11.10.0, `express` 4.22.3). |
 | 2026-12-06 | U7 | `npm test` passes 12/12 across three files. Dashboard renders in the browser with readable dates; changing the OS timezone changes the displayed dates, so rendering follows the client zone. `curl` returns `400` for a date-only range and `200` with normalized bounds for canonical ISO. The boot-time schema refusal was not exercised because the database was deleted before starting. |
 | 2026-12-06 | U4 | `GET /api/orders/:id` returns `200` for the owning merchant and `404` for another merchant. `npm run build` passes and `npm test` passes 16/16 across four files. |
+| 2026-12-06 | U4b | `npm run build` is clean after the `req.params` narrowing and `npm test` passes 21/21 across five files. |
 
 ## Change log
 
@@ -166,3 +169,19 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
 - **2026-12-06 (Iteration 18):** U4 `done` — build passes, `npm test` 16/16 across four
   files. Order adjusted: U2 moves ahead of U1, because the metrics router opens a second
   SQLite connection that an HTTP test would import.
+- **2026-12-06 (Iteration 19):** U4b added to the plan: the human asked for a code-level
+  contract so a future query or service cannot forget the tenant. Proposal covers three
+  layers (branded type, repository-wide scans, `withTenant`) with three scope options.
+  Nothing implemented yet.
+- **2026-12-06 (Iteration 20):** U4b option 3 implemented. `adr/0009` and `adr/0010`
+  accepted. New `src/lib/tenant.ts` (branded `MerchantId`, `TenantContext`, `withTenant`)
+  and `src/dal/merchants-dal.ts`. Six `req.merchantId!` assertions removed. Two repository
+  scans replace the single-file scan. `routes/metrics.ts` stays in the orders-SQL allowlist
+  as an explicit exception until U2. D4 closed; U8 removed from the plan because it was
+  only the auth-scope decision.
+- **2026-12-06 (Iteration 21):** build failed with `TS2345` on `src/routes/orders.ts:58`.
+  Cause: `withTenant` erases Express's `RouteParameters<Route>` inference, so
+  `req.params.id` is `string | undefined` under `noUncheckedIndexedAccess`. Fixed by
+  explicit narrowing to `404`, not by a cast. Consequence recorded in `adr/0009`.
+- **2026-12-06 (Iteration 22):** U4b `done` — build clean, `npm test` 21/21 across five
+  files. U2 proposed next; it removes the temporary allowlist entry for `routes/metrics.ts`.

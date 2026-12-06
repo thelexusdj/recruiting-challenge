@@ -1701,3 +1701,226 @@ Dime **"autorizo U2"**.
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 19 - Contrato de tenant en código
+
+- **The prompt:**
+````
+vamos a profundizar el tema del tenant. ya eliminamos el error actual, sin embargo debemos proteger que mas adelante cualquier otro desarrollador o agente no pueda comenter el error de crear otra query o servicio que no considere esto. en este moemnto el header 'X-Merchant-Id' funciona para auth con esto de que manera podemos generar un contrato en codigo que deban cumplir todos mitigando el riesgo de volver a crear este tipo de errores en el futuro.
+````
+- **What the AI returned:**
+````
+Buena pregunta, y el hueco es real: el contrato actual es más débil de lo que parece.
+
+## Dónde está el hueco
+
+1. `src/auth.ts:22` asigna `req.merchantId = merchantId` como `string` plano, y `src/dal/orders-dal.ts:21` recibe `string`. Nada distingue "el merchant autenticado" de "cualquier string". Un handler puede pasar `req.query.merchant_id` y compila.
+2. `req.merchantId!` (3 usos en `orders.ts`, 1 en `revenue.ts`, 2 en `metrics.ts`) es una aserción, no una garantía. Si alguien monta un router sin `authMiddleware`, TypeScript no dice nada y el tenant llega `undefined` en runtime.
+3. El escaneo de U4 solo mira `src/dal/orders-dal.ts`. Un `reports-dal.ts` nuevo, o SQL inline en una ruta, pasa por debajo sin que nadie lo note.
+
+## Tres capas, cada una cierra algo distinto
+
+**Capa 1 — tipo (compilador).**
+```ts
+declare const merchantBrand: unique symbol;
+export type MerchantId = string & { readonly [merchantBrand]: 'MerchantId' };
+```
+Solo `auth.ts` puede producir uno. El DAL recibe `MerchantId`, así que pasar un string crudo deja de compilar. Es la barrera más barata y la única que actúa antes del test.
+
+**Capa 2 — estructura (escaneo sobre todo `src/`).**
+- Solo `orders-dal.ts` (más `db.ts` para el DDL y `seed.ts` como generador de fixtures) puede nombrar la tabla `orders`.
+- Todo literal SQL del DAL contiene `merchant_id`, para cualquier verbo: hoy el escaneo ignora `INSERT`, `UPDATE` y `DELETE`.
+
+Juntas implican que una query nueva tiene que vivir en el DAL y pasar el filtro. Un archivo nuevo no puede colarse.
+
+**Capa 3 — borde HTTP (runtime).**
+`withTenant(handler)`: el handler recibe `tenant: TenantContext` como argumento y no tiene `req.merchantId` que tocar. Si el router no pasó por `authMiddleware`, el wrapper responde 401 y el handler no corre. Eso elimina los seis `!`.
+
+Sobre tu pregunta del header: así queda donde debe. `X-Merchant-Id` es el origen de identidad, `authMiddleware` el único que lo lee, y cambiar a JWT después es tocar un archivo. Lo que el contrato **no** arregla es que hoy el header es confianza total en lo que manda el cliente: eso es D4 (validar existencia) o un token firmado.
+
+## Opciones de alcance
+
+| Opción | Incluye | Coste | Qué deja abierto |
+|---|---|---|---|
+| 1 | solo capa 2 | ~30 líneas | seguir pasando strings; seguir con `!` |
+| **2 (recomendada)** | capas 1 + 2 + 3 | ~150 líneas, 6 archivos | identidad falsificable (D4) |
+| 3 | 2 + validar que el merchant exista en `authMiddleware` | +20 líneas | sigue sin ser criptográfico |
+
+La 3 es una decisión de comportamiento (401 para merchants desconocidos) y pertenece a D4; si la quieres, la agrego y la registro en su propio ADR.
+
+## Lo que el contrato no puede hacer
+
+- `npm run build` compila `src/**`, así que la garantía del tipo cubre producción. Los tests no se type-chequean hoy: un `as any` en un test no lo detecta nada.
+- El escaneo es un heurístico sobre texto. SQL armado por concatenación se le escapa. Ya está escrito en `adr/0008`; estas reglas lo extienden, no lo sustituyen.
+
+## Unidad propuesta: U4b
+
+Archivos: `src/lib/tenant.ts` (tipo + `withTenant`), `src/auth.ts`, `src/routes/{orders,revenue,metrics}.ts`, `src/dal/orders-dal.ts` (firmas), `test/tenancy.test.ts` (escaneos nuevos), `docs/architecture.md`, `adr/0009-tenant-contract.md`.
+
+Nota de numeración: si U4b va primero, se queda con el 0009 y U2 pasa a 0010. Ningún número se reserva hasta que el archivo existe, así que no hay conflicto real.
+
+Dime **"autorizo U4b opción 2"** (o la 3, si quieres incluir la validación del merchant).
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 20 - Implementación de U4b: contrato de tenant en tres capas
+
+- **The prompt:**
+````
+autorizo U4b opcion 3
+````
+- **What the AI returned:**
+````
+Implementado. Tres capas, dos ADR y un hueco que dejo a la vista.
+
+**ADRs**
+- `adr/0009-tenant-contract.md` — tipo + escaneos + `withTenant`.
+- `adr/0010-auth-identity-validation.md` — `401 unknown_merchant`; deja escrito que esto valida, no autentica.
+
+**Contrato**
+
+| Capa | Pieza | Qué impide |
+|---|---|---|
+| Tipo | `MerchantId` branded en `src/lib/tenant.ts` | pasar `req.query.merchant_id` o cualquier string a un método del DAL: no compila |
+| Estructura | `test/tenancy.test.ts`, dos escaneos sobre todo `src/` | que SQL nuevo toque `orders` fuera del DAL, y que una query del DAL olvide `merchant_id` (incluye `INSERT`, `UPDATE`, `DELETE`) |
+| Borde | `withTenant(handler)` | que un router montado sin auth corra sin tenant: responde 401 y el handler no se ejecuta |
+
+Los seis `req.merchantId!` desaparecieron. `req.tenant` solo lo lee `withTenant`; ningún handler lo toca.
+
+**El hueco que dejo visible**: `src/routes/metrics.ts` sigue teniendo SQL inline, así que está en la allowlist de "archivos que pueden nombrar `orders`" con la nota `TEMPORARY: ... U2`. Podía haberlo movido ahora, pero sería fusionar U4b con U2 y perder la trazabilidad. La diferencia es que ahora el hueco está escrito en el test, no escondido: cuando U2 cierre, esa entrada sale y la allowlist queda en tres.
+
+**Tests nuevos**
+- `test/tenant.test.ts` (4): `withTenant` sin tenant responde 401 y no ejecuta el handler; con tenant lo pasa; `auth` rechaza merchant desconocido; `auth` resuelve uno conocido.
+- `test/tenancy.test.ts` (5): las 3 de comportamiento + los 2 escaneos.
+
+Total esperado: **21 tests** en 5 archivos.
+
+**Lo que este contrato no hace**
+- No autentica. El header sigue siendo una afirmación del cliente; ahora una afirmación *verificada contra la tabla*, nada más.
+- No type-checkea los tests. `npm run build` cubre `src/`; un `as any` en un test no lo detecta nada.
+
+**Comandos para ti**
+
+```sh
+npm run build
+npm test
+```
+
+Y con el server arriba:
+
+```bash
+curl -s -o /dev/null -w 'sin header  -> %{http_code}\n' http://localhost:3000/api/orders
+curl -s -w '\n' -H 'X-Merchant-Id: m_ghost' http://localhost:3000/api/orders
+```
+
+Esperado: `401` y `{"error":"unknown_merchant"}`.
+
+**Límite de commit sugerido**: `adr/0009-*`, `adr/0010-*`, `src/lib/tenant.ts`, `src/dal/merchants-dal.ts`, `src/dal/orders-dal.ts`, `src/auth.ts`, `src/routes/{orders,revenue,metrics}.ts`, `test/{orders,tenancy,tenant}.test.ts`, `docs/api.md`, `docs/architecture.md`. `PLAN.md` y `prompt_history.md` aparte o junto.
+````
+- **What was wrong with it**: --> generated code with type error
+- **How I caught it**: --> manual test with `npm run test`
+- **What I did instead**: --> indicate output to agent for a fix, and I was tested again.
+
+---
+
+### Iteration 21 - Corrección del error de tipos en req.params
+
+- **The prompt:**
+````
+con npm run build optenemos el siguiente error:
+
+npm run build
+
+> recruiting-challenge@0.1.0 build
+> tsc
+
+src/routes/orders.ts:58:56 - error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+
+58     const order = ordersDal.getById(tenant.merchantId, req.params.id);
+                                                          ~~~~~~~~~~~~~
+
+Found 1 error in src/routes/orders.ts:58
+````
+- **What the AI returned:**
+````
+Corregido. El error era real y la causa es el contenedor que introduje.
+
+**Por qué pasó**
+
+`@types/express` 4 tipa los params a partir del literal de la ruta: en `router.get('/:id', handler)` el handler recibe `Request<{ id: string }>` gracias a `RouteParameters<Route>`. Al envolver el handler en `withTenant`, la ruta deja de estar en posición de inferir: el wrapper recibe un `Request` genérico, `req.params` vuelve a ser `ParamsDictionary` (`{ [key: string]: string }`), y con `noUncheckedIndexedAccess` (`tsconfig.json:8`) un acceso por índice añade `| undefined`.
+
+O sea: no es que el id pueda faltar; es que perdí la inferencia y el compilador, con razón, ya no lo sabe.
+
+**El arreglo**
+
+`src/routes/orders.ts:58` ahora hace narrowing explícito:
+
+```ts
+const id = req.params.id;
+if (typeof id !== 'string') {
+  res.status(404).json({ error: 'not_found' });
+  return;
+}
+```
+
+Sin `!` y sin `as`. Si el param no es string, la petición no puede haber casado `/:id`, así que 404 es la respuesta correcta, no un error 500.
+
+**Lo que no hice**: no relajé `noUncheckedIndexedAccess` ni puse `req.params.id!`. Eso habría tapado el síntoma y el mismo problema reaparecería en cada ruta con parámetros.
+
+**Registrado**: añadí la consecuencia a `adr/0009` para que el próximo que use `withTenant` con params sepa que la inferencia se pierde.
+
+**De paso**: este error lo cazó `tsc`, no mi revisión. Es un ejemplo honesto para la sección de `prompt_history` sobre qué falló.
+
+**Comandos**
+
+```sh
+npm run build
+npm test
+```
+
+Esperado: build limpio y 21 tests.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 22 - U4b verificada y U2 propuesta
+
+- **The prompt:**
+````
+build limpio y 21 test ok
+````
+- **What the AI returned:**
+````
+U4b `done`. Build limpio y 21/21.
+
+**Commit sugerido para U4b**: `adr/0009-*`, `adr/0010-*`, `src/lib/tenant.ts`, `src/dal/merchants-dal.ts`, `src/dal/orders-dal.ts`, `src/auth.ts`, `src/routes/{orders,revenue,metrics}.ts`, `test/{orders,tenancy,tenant}.test.ts`, `docs/api.md`, `docs/architecture.md`. `PLAN.md` y `prompt_history.md` aparte o junto.
+
+## U2: la deuda que dejamos escrita
+
+Cuando U4b cerró, `routes/metrics.ts` quedó en la allowlist de SQL sobre `orders` como excepción temporal. U2 la elimina:
+
+- Las 4 queries se mudan a `ordersDal` con el mismo SQL.
+- `metrics.ts` pierde `Database` y `metricsDb`; queda en parsear `limit` y llamar al DAL.
+- La entrada `TEMPORARY` desaparece de la allowlist y el contrato de U4b pasa a cubrir el 100% de `src/`.
+- Nuevo `test/metrics.test.ts`: valores exactos con dos merchants y aserción de que no se mezclan.
+- ADR-0011 "One connection, one DAL".
+
+**Riesgo**: es un movimiento, no un rediseño. Lo único que puede moverse son los números, y ahí el test es la red. Si `avg_order_value_cents` cambia de valor, el test lo va a mostrar y entonces discutimos si el SQL original era el correcto.
+
+**Fuera de alcance**: el bug de refunds en `avg_order_value_cents` y `total_spent` sigue ahí y sigue siendo U5.
+
+Dime **"autorizo U2"**.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---

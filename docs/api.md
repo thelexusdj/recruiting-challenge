@@ -1,7 +1,8 @@
 # API reference
 
 All endpoints except `/api/health` require the `X-Merchant-Id` header. A missing header
-returns `401 { "error": "missing_merchant_id" }`. Errors use the shape
+returns `401 { "error": "missing_merchant_id" }`; a header that names a merchant which does
+not exist returns `401 { "error": "unknown_merchant" }`. Errors use the shape
 `{ "error": string, "detail"?: string }`.
 
 ## Timestamps

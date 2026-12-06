@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import Database from 'better-sqlite3';
+import { withTenant } from '../lib/tenant.js';
 
 const DB_PATH = process.env.DB_PATH ?? 'data/dashboard.db';
 const metricsDb = new Database(DB_PATH, { readonly: true });
@@ -11,47 +12,57 @@ export const metricsRouter = Router();
  *
  * Returns dashboard summary stats for the current merchant.
  */
-metricsRouter.get('/summary', (req, res) => {
-  const merchantId = req.merchantId!;
+metricsRouter.get(
+  '/summary',
+  withTenant((_req, res, tenant) => {
+    const merchantId = tenant.merchantId;
 
-  const totalOrdersRow = metricsDb
-    .prepare(`SELECT COUNT(*) AS n FROM orders WHERE merchant_id = ?`)
-    .get(merchantId) as { n: number };
+    const totalOrdersRow = metricsDb
+      .prepare(`SELECT COUNT(*) AS n FROM orders WHERE merchant_id = ?`)
+      .get(merchantId) as { n: number };
 
-  const totalCustomersRow = metricsDb
-    .prepare(
-      `SELECT COUNT(DISTINCT customer_email) AS n FROM orders WHERE merchant_id = ?`,
-    )
-    .get(merchantId) as { n: number };
+    const totalCustomersRow = metricsDb
+      .prepare(
+        `SELECT COUNT(DISTINCT customer_email) AS n FROM orders WHERE merchant_id = ?`,
+      )
+      .get(merchantId) as { n: number };
 
-  const avgOrderRow = metricsDb
-    .prepare(
-      `SELECT COALESCE(AVG(total_amount), 0) AS avg FROM orders WHERE merchant_id = ?`,
-    )
-    .get(merchantId) as { avg: number };
+    const avgOrderRow = metricsDb
+      .prepare(
+        `SELECT COALESCE(AVG(total_amount), 0) AS avg FROM orders WHERE merchant_id = ?`,
+      )
+      .get(merchantId) as { avg: number };
 
-  res.json({
-    merchant_id: merchantId,
-    total_orders: totalOrdersRow.n,
-    unique_customers: totalCustomersRow.n,
-    avg_order_value_cents: Math.round(avgOrderRow.avg),
-  });
-});
+    res.json({
+      merchant_id: merchantId,
+      total_orders: totalOrdersRow.n,
+      unique_customers: totalCustomersRow.n,
+      avg_order_value_cents: Math.round(avgOrderRow.avg),
+    });
+  }),
+);
 
-metricsRouter.get('/top-customers', (req, res) => {
-  const merchantId = req.merchantId!;
-  const limit = Number(req.query.limit ?? 5);
+metricsRouter.get(
+  '/top-customers',
+  withTenant((req, res, tenant) => {
+    const merchantId = tenant.merchantId;
+    const limit = Number(req.query.limit ?? 5);
 
-  const rows = metricsDb
-    .prepare(
-      `SELECT customer_email, COUNT(*) AS order_count, SUM(total_amount) AS total_spent
-       FROM orders
-       WHERE merchant_id = ?
-       GROUP BY customer_email
-       ORDER BY total_spent DESC
-       LIMIT ?`,
-    )
-    .all(merchantId, limit) as Array<{ customer_email: string; order_count: number; total_spent: number }>;
+    const rows = metricsDb
+      .prepare(
+        `SELECT customer_email, COUNT(*) AS order_count, SUM(total_amount) AS total_spent
+         FROM orders
+         WHERE merchant_id = ?
+         GROUP BY customer_email
+         ORDER BY total_spent DESC
+         LIMIT ?`,
+      )
+      .all(merchantId, limit) as Array<{
+      customer_email: string;
+      order_count: number;
+      total_spent: number;
+    }>;
 
-  res.json({ customers: rows });
-});
+    res.json({ customers: rows });
+  }),
+);
