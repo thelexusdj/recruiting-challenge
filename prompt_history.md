@@ -1163,3 +1163,248 @@ Qué espero de cada uno:
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 10 - Estándar de timestamp: epoch ms UTC (D3) y contrato de rango (D2)
+
+- **The prompt:**
+````
+como siguiente aspecto, vamos a definir el estandar de timestamp que se va a utilizar para las fechas en el sistema, para almacenar las fechas en base de datos vamos a utilizar integer y tiempo unix epoch con precision en milisegundos, por lo que se tiene que modificar los modelos, las semillas, y funciones de guardado, editado y recuperacion de datos, todo debe ser manejado como tiempo UTC, para posteriormente poder tener la flexibilidad de agregar una funcion de timezone en el frontend que muestre la informacion en la zona horaria del cliente que visita el sistema.
+````
+- **What the AI returned:**
+````
+Antes de escribir código, tres cosas que cambian el alcance de lo que pediste.
+
+**1. El cambio no es solo de tipos: rompe silenciosamente los filtros si no se toca el borde.**
+`src/dal/orders-dal.ts:27` compara `created_at >= ? AND created_at < ?` con strings. Si `created_at` pasa a INTEGER y `from`/`to` siguen siendo texto, SQLite no falla: compara por clase de almacenamiento, y **INTEGER siempre es menor que TEXT**. Resultado: `created_at >= '2026-11-01'` es falso para todas las filas → revenue 0, listas filtradas vacías, sin ningún error. Es exactamente la clase de bug que queremos matar, así que el cambio tiene que incluir el contrato de `from`/`to`.
+
+**2. La DB existente no se migra sola.**
+`src/db.ts:16-35` usa `CREATE TABLE IF NOT EXISTS`. `data/dashboard.db` ya existe (4 KB, del 1 de diciembre). Si cambio el DDL, esa base se queda con `TEXT` y la app escribiría enteros en una columna con afinidad TEXT → los guardaría como texto. Sin aviso. Hace falta reseed (`rm data/dashboard.db*` + `npm run seed`) **y** una guarda de versión de esquema para que esto no vuelva a pasar en silencio.
+
+**3. "Funciones de edición" no existen hoy.**
+`src/routes/orders.ts` solo tiene `GET /`, `GET /:id` y `POST /`. No hay `PUT`/`PATCH` ni `ordersDal.update`. No voy a inventar una: si quieres endpoint de edición, es una unidad aparte y hay que decidir si cuenta como quality fix (consistencia de `status`) o como feature. Dime.
+
+Con eso claro, la unidad queda así.
+
+## Decisión D3 — propuesta (`adr/0006-timestamp-storage.md`)
+
+- Todo timestamp se guarda como `INTEGER`: Unix epoch en **milisegundos**, UTC.
+- `created_at` lo escribe la aplicación (`Date.now()`), no un default de SQL. `CURRENT_TIMESTAMP` da segundos y en TEXT; con epoch ms, el default de SQLite no puede dar milisegundos de forma limpia.
+- `orders.created_at` y `merchants.created_at` cambian juntos.
+- `PRAGMA user_version` pasa a `2`; al arrancar, si la versión no coincide, la app falla con un mensaje explícito en vez de seguir con un esquema viejo.
+
+## Decisión D2 — necesito tu elección, porque U7 no funciona sin ella
+
+| Opción | Borde de la API | Ventaja | Costo |
+|---|---|---|---|
+| **A (recomendada)** | `from`/`to` en epoch ms, rango `[from, to)` | Misma unidad que el storage; cero ambigüedad de TZ; el frontend decide la ventana | Cambia el contrato público; `public/app.js:26-29` cambia |
+| B | `from`/`to` en ISO 8601 y conversión en la ruta | Contrato actual intacto; más legible al depurar | Reintroduce la pregunta "¿medianoche en qué TZ?" y una capa de parseo |
+
+Con A, el `toLocaleDateString()` de `public/app.js:36` ya renderiza en la zona del navegador sin tocar nada: la "función de timezone" que quieres es casi gratis una vez que el instante es inequívoco.
+
+## Archivos y cambio
+
+| Archivo | Cambio |
+|---|---|
+| `src/db.ts` | `created_at INTEGER NOT NULL` en ambas tablas, sin default; `PRAGMA user_version = 2`; guarda de versión |
+| `src/dal/orders-dal.ts` | `created_at: number`; `create()` escribe `Date.now()`; rango numérico |
+| `src/routes/orders.ts` | `from`/`to` a entero (validación de forma mínima; la completa es U9) |
+| `src/routes/revenue.ts` | idem |
+| `src/scripts/seed.ts` | `randomDateInLast90Days(): number` |
+| `public/app.js` | ventana de 30 días en ms |
+| `test/orders.test.ts` | fixtures numéricas + tests nuevos |
+| `docs/api.md`, `docs/architecture.md` | contrato y modelo |
+| `PLAN.md` | estados |
+
+## Gates que van con la unidad
+
+1. **Roundtrip exacto**: guardar `1759771234567` y leer el mismo entero, sin truncar a segundos ni volver a texto.
+2. **Frontera**: fila en `to` excluida, fila en `to - 1` incluida. Este test falla con el bug INTEGER vs TEXT; es el que demuestra la clase.
+3. **Guarda de esquema**: abrir una DB con `user_version` vieja y verificar que falla con mensaje claro. Necesita una DB temporal, no HTTP.
+
+## Riesgos
+
+- **Reseed obligatorio**: `data/dashboard.db` se descarta. Es dato sembrado, no real, pero lo borras tú, no yo.
+- **Cambio de contrato**: cualquiera que consuma `/api/orders` o `/api/revenue` con fechas ISO deja de funcionar. Hoy el único consumidor es el dashboard, que va en el mismo cambio.
+- **U7 se adelanta** a U0/U3: la unidad no tendrá harness de tests HTTP todavía. Los gates 1 y 2 se escriben a nivel DAL; el 3 usa una DB temporal.
+
+## Autorización
+
+Necesito dos cosas:
+1. `adr/0006-timestamp-storage.md` (lo redacto completo, en inglés).
+2. `adr/0007-api-date-range.md` con la opción A o la B.
+
+Dime **"autorizo A"** o **"autorizo B"** y hago: los dos ADR, la implementación, los tests, docs y `PLAN.md`, en ese orden. No ejecuto nada; el reseed y la verificación los corres tú.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 11 - Viabilidad de ISO 8601 en el borde con epoch ms en storage
+
+- **The prompt:**
+````
+El reseed yo lo hago, pero antes de continur me puedes indicar la viabilidad de en las peticiones continuar recibiendo las fechas en string con formato ISO 8601 UTC, almacenarlas en la base de datos en entero con tiempo epoch ms y que la respuesta hacia frontend como el dashboard o cualquier otro consumidor de los servicios siga siendo string con formato ISO 8601 UTC.
+````
+- **What the AI returned:**
+````
+Sí, es viable. Es un patrón estándar: **traducción en el borde**. El storage queda en epoch ms (D3 no cambia) y el contrato HTTP habla ISO 8601 UTC en ambas direcciones. Nada de eso es exótico; lo que sí es obligatorio es hacerlo con tres reglas duras.
+
+**Regla 1 — solo ISO canónico con designador explícito.**
+Aceptar `2026-12-01T00:00:00.000Z`. Rechazar `2026-12-01`. No es capricho: `new Date('2026-12-01')` se interpreta como medianoche **UTC**, pero `new Date('2026-12-01T00:00:00')` se interpreta como medianoche **local**. La misma cadena produce instantes distintos según la máquina. Ahí reaparece exactamente el bug que queremos matar, ahora escondido en el parser.
+
+**Regla 2 — validar la forma, no confiar en `Date.parse`.**
+`Date.parse` acepta formas que no son ISO (`'December 1, 2026'`) y no garantiza devolver el instante que el cliente escribió. La validación correcta es: regex ISO estricta → `Date.parse` → reconstruir con `toISOString()` y comparar con la entrada. Si no coincide carácter por carácter, es inválida. Es barato y cierra la clase completa.
+
+**Regla 3 — la fila de la base no puede salir cruda al JSON.**
+Hoy `src/routes/orders.ts:13` hace `res.json({ orders })` con las filas tal cual, y `src/routes/revenue.ts:20-24` devuelve `from`/`to` sin normalizar. Si solo cambia el storage, esos endpoints empiezan a emitir números sin que nadie lo decida. Hace falta un **mapper explícito** `orderRowToApi(row)` que convierta entero → ISO, aplicado en todas las rutas. Ese mapper es el seam: separa "cómo se guarda" de "cómo se publica".
+
+**Qué se gana y qué se paga**
+
+| | Opción A (epoch en el borde) | Opción C (ISO en el borde) |
+|---|---|---|
+| Consumidores | Deben saber que es ms | Legible, estándar, `curl` se entiende |
+| Representaciones | Una | Dos, con mapper obligatorio |
+| Ambigüedad de TZ | Ninguna | Ninguna, **si** se exige designador |
+| Tamaño de payload | 8 bytes | ~24 caracteres por campo |
+| Coste de error | Bajo | Medio: un parser mal validado reintroduce el bug |
+
+Para este sistema el tamaño no importa. El riesgo real de C es el parser, y lo cubre la Regla 2. **Recomiendo C**, que es lo que propones.
+
+**Detalles que hay que fijar en el ADR si vamos con C**
+- El rango sigue siendo half-open `[from, to)`.
+- La respuesta de `/api/revenue` debe devolver `from`/`to` **normalizados** (los que se aplicaron), no el texto recibido.
+- Ventana "últimos 30 días" en el dashboard: `from = inicio del día local de (hoy - 29d)`, `to = inicio del día local de mañana`. Así incluye hoy y sigue siendo half-open. Es la única forma de que "30 días" signifique lo mismo para el usuario que mira su reloj.
+- Precisión: se aceptan hasta 3 decimales; más se rechaza, porque `Date.parse` truncaría en silencio.
+- El API es **instant-based**: dos clientes en zonas distintas pidiendo "hoy" obtienen ventanas distintas. Es lo correcto para un dashboard, pero hay que documentarlo.
+
+**Gates que añade C** (además de roundtrip, frontera y guarda de esquema)
+1. **Canónico**: `toIso(ms)` siempre devuelve 24 caracteres terminando en `Z`.
+2. **Propiedad de ida y vuelta**: `toEpoch(toIso(ms)) === ms` para todo entero del rango.
+3. **Rechazo de ambiguos**: `2026-12-01`, `2026-12-01T00:00:00` y `December 1, 2026` devuelven 400, con `TZ=America/Mexico_City` en el proceso.
+
+**Confirmación**: si C es lo que quieres, dímelo y redacto `adr/0006-timestamp-storage.md` (D3, sin cambios) y `adr/0007-api-date-range.md` (opción C + estas reglas), y después implemento. No toco código todavía.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 12 - Implementación de U7: epoch ms en storage, ISO 8601 UTC en el borde
+
+- **The prompt:**
+````
+confirmo C
+````
+- **What the AI returned:**
+````
+Hecho. Dos ADR y U7 implementada completa.
+
+**Decisiones registradas**
+- `adr/0006-timestamp-storage.md` — `INTEGER` epoch ms UTC en `orders` y `merchants`, `created_at` lo escribe la app, `user_version = 2`.
+- `adr/0007-api-date-range.md` — ISO canónico en el borde, `Z` obligatorio, rango `[from, to)`, mapper obligatorio.
+
+**Código**
+
+| Archivo | Cambio |
+|---|---|
+| `src/db.ts` | Columnas `INTEGER`, `SCHEMA_VERSION = 2`, `checkSchemaCompatibility()` exportada para poder testearla |
+| `src/lib/time.ts` | `toIsoUtc` / `parseIsoUtc` con validación canónica (regex → parse → re-serializar → comparar) |
+| `src/lib/order-dto.ts` | `toOrderDto()`; ninguna ruta devuelve filas crudas |
+| `src/dal/orders-dal.ts` | `created_at: number`, `create(row, createdAt = Date.now())`, rangos numéricos |
+| `src/routes/orders.ts` | `from`/`to` ISO, 400 en inválido y en rango a medias |
+| `src/routes/revenue.ts` | Normaliza y devuelve los bounds aplicados |
+| `src/scripts/seed.ts` | Fechas numéricas; merchants con `created_at` |
+| `public/app.js` | Ventana de 30 días locales: `[inicio de (hoy-29), inicio de mañana)` |
+
+**Tests** (3 archivos)
+- `test/time.test.ts` — canónico, ida y vuelta, y 7 formas rechazadas (incluye `2026-12-01`, `...T00:00:00` sin `Z`, `+00:00` y `2026-02-30T...`).
+- `test/orders.test.ts` — reescrito: precisión de ms y frontera half-open. Cada test usa su propio merchant para no depender del orden.
+- `test/schema.test.ts` — la guarda rechaza `user_version` vieja y acepta DB nueva.
+
+**Docs**: `docs/api.md` reescrito (contrato de timestamps, rangos, campos que antes eran `TODO`, y las deudas conocidas con su unidad). `docs/architecture.md` actualizado: `lib/` ya existe, flujo de datos, sección de timestamps y de versión de esquema.
+
+**Tres cosas que decidí y debes revisar**
+1. **Rango a medias → 400.** Antes `?from=X` se ignoraba en silencio. Con epoch eso es peor, así que ahora `from` y `to` van juntos o no van.
+2. **`Z` obligatorio, sin offsets.** `2026-12-01T00:00:00.000+00:00` es el mismo instante pero se rechaza, porque el contrato es la forma canónica. Si prefieres aceptar offsets, es un cambio de una línea en el regex.
+3. **`revenue` (float) sigue en la respuesta.** No lo toqué: quitarlo es U5, y mezclarlo con el cambio de fechas habría ensuciado el diff.
+
+**Riesgo que vas a ver al arrancar**: `data/dashboard.db` es legado. La app ahora **falla a propósito** con `legacy schema detected`. Esto es lo esperado, no un bug.
+
+**Comandos para ti**
+
+```sh
+rm -f data/dashboard.db data/dashboard.db-shm data/dashboard.db-wal
+npm install
+npm run build
+npm test
+npm run seed
+npm run dev
+```
+
+Qué espero:
+- `npm run build` sin errores de tipos.
+- `npm test`: 12 tests en 3 archivos (5 de orders, 3 de time, 4 de schema). Si solo corren 2, el glob `test/**/*.test.ts` no está descubriendo los nuevos y lo arreglamos antes de seguir.
+- `npm run dev`: el resumen y el revenue de los últimos 30 días deben mostrar cifras similares a antes, y "Recent orders" con fechas legibles.
+- En el navegador, cambia el `TZ` del sistema si quieres comprobar que las fechas se renderizan en tu zona.
+
+**Verificación del contrato** (con el server arriba):
+
+```sh
+curl -s -H 'X-Merchant-Id: m_acme' 'http://localhost:3000/api/revenue?from=2026-01-01&to=2026-02-01' -i | head -1
+curl -s -H 'X-Merchant-Id: m_acme' 'http://localhost:3000/api/revenue?from=2026-01-01T00:00:00.000Z&to=2026-02-01T00:00:00.000Z'
+```
+
+El primero debe dar `400`; el segundo `200` con `from`/`to` normalizados.
+
+**Plan**: U7 y U14 quedan en `awaiting verification`. No marco nada como `done` hasta que pegues la salida.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 13 - Verificación humana de U7 y U14
+
+- **The prompt:**
+````
+Para el regitro
+- npm run build correcto
+- npm run test correcto con 12 test
+- num run dev corriendo, se revisa en navegador, se muestra el resumen bien, con fechas legibles, se realiza prueba de cambio de zona horaria y se detecta correctamente; se hacen prueba curl recibiendo 400 con las fechas mal y 200 mandando las fechas con el formato normalizado.
+````
+- **What the AI returned:**
+````
+Registrado. U7 y U14 pasan a `done` con tu evidencia.
+
+**Lo que quedó verificado**
+
+| Check | Resultado |
+|---|---|
+| `npm run build` | OK con `@types/express` 4.17.25 |
+| `npm test` | 12 tests en 3 archivos |
+| `npm run dev` + navegador | resumen OK, fechas legibles |
+| Cambio de zona horaria | renderiza en la zona del cliente |
+| `curl` con fecha inválida | 400 |
+| `curl` con ISO canónico | 200 |
+
+**Lo que no se ejercitó, y quiero que conste**: la guarda de esquema se probó solo como unidad. Como borraste `data/dashboard.db` antes de arrancar, nunca viste el rechazo real al abrir una DB legada. No es urgente —el test cubre la función—, pero si quieres cerrarlo: deja un `dashboard.db` viejo y comprueba que el arranque falla con `legacy schema detected`.
+
+**Estado que veo en el repo**
+- `7adb452` ya incluye el cambio de dependencias y el lock regenerado: `better-sqlite3 11.10.0`, `express 4.22.3`, `@types/express 4.17.25`. El riesgo de prebuild en Node 24 no bloqueó la instalación.
+- U7 sigue **sin commit**: 11 archivos modificados y 5 rutas nuevas, contando `PLAN.md` y `prompt_history.md`.
+
+**Límite de commit sugerido para U7**: `src/db.ts`, `src/dal/orders-dal.ts`, `src/routes/orders.ts`, `src/routes/revenue.ts`, `src/scripts/seed.ts`, `src/lib/`, `public/app.js`, `test/`, `docs/api.md`, `docs/architecture.md`, `adr/0006-*`, `adr/0007-*`. `PLAN.md` y `prompt_history.md` pueden ir en el mismo commit o en otro; tú decides.
+
+**Siguiente — U0, re-scopada.** El "antes" de los timestamps ya no existe, así que U0 ahora reproduce lo que queda contra el build actual: IDOR en `GET /api/orders/:id`, refunds sumando como ingreso, `limit=-1`, `limit=abc`, XSS en `app.js` y JSON malformado devolviendo 500. Eso te da la evidencia previa para el `decision_log.md` de U4–U11.
+
+Dime **"autorizo U0"** y te paso el bloque exacto de `curl`. Si prefieres saltar U0 y atacar U4 (tenancy) directo, también es defendible: es el riesgo más alto y su gate es reutilizable.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---

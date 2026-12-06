@@ -1,26 +1,34 @@
 import { Router } from 'express';
 import { ordersDal } from '../dal/orders-dal.js';
+import { parseIsoUtc, toIsoUtc } from '../lib/time.js';
 
 export const revenueRouter = Router();
 
 /**
- * GET /api/revenue?from=YYYY-MM-DD&to=YYYY-MM-DD
+ * GET /api/revenue?from=<ISO>&to=<ISO>
  *
- * Returns total revenue for the authenticated merchant in the given date range.
+ * Returns total revenue for the authenticated merchant in the half-open range
+ * `[from, to)`. Bounds are canonical ISO 8601 UTC; responses echo the normalized
+ * bounds that were applied (ADR-0007).
  */
 revenueRouter.get('/', (req, res) => {
-  const from = typeof req.query.from === 'string' ? req.query.from : undefined;
-  const to = typeof req.query.to === 'string' ? req.query.to : undefined;
-  if (!from || !to) {
-    res.status(400).json({ error: 'missing_date_range', detail: 'from and to are required (YYYY-MM-DD)' });
+  const from = typeof req.query.from === 'string' ? parseIsoUtc(req.query.from) : undefined;
+  const to = typeof req.query.to === 'string' ? parseIsoUtc(req.query.to) : undefined;
+
+  if (from === undefined || to === undefined) {
+    res.status(400).json({
+      error: 'invalid_date_range',
+      detail:
+        'from and to are required as canonical ISO 8601 UTC timestamps, e.g. 2026-12-01T00:00:00.000Z',
+    });
     return;
   }
 
   const total = ordersDal.sumAmountByMerchant(req.merchantId!, from, to);
   res.json({
     merchant_id: req.merchantId,
-    from,
-    to,
+    from: toIsoUtc(from),
+    to: toIsoUtc(to),
     revenue_cents: total,
     revenue: total / 100,
   });

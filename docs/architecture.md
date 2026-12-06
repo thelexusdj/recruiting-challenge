@@ -1,29 +1,64 @@
-# Architecture (DRAFT — needs love)
+# Architecture
 
-> This file was started a while ago and hasn't been kept up to date.
-> Treat as partial. Update what you change.
+> This file is maintained alongside the code. Update what you change.
 
 ## Modules
 
-- **`server.ts`** — Express bootstrapper. Wires routers to paths.
-- **`db.ts`** — SQLite connection + schema init. Single shared `db` instance.
-- **`auth.ts`** — request authentication. Today: trusts `X-Merchant-Id` header.
-  Eventually this becomes a real signed token; the header shape is a placeholder.
-- **`dal/`** — data-access layer. The intent is that all order queries route
-  through `ordersDal` so we have one place to add auditing, caching, tenancy
-  filters, etc. (Not all routes follow this yet — see `metrics.ts`.)
-- **`routes/`** — Express routers, one file per resource.
-- **`lib/`** — utilities. Empty at the moment but reserved for shared helpers.
+- **`server.ts`** — Express bootstrapper. Calls `initSchema()`, seeds an empty database,
+  and starts listening.
+- **`db.ts`** — SQLite connection, schema, and the schema-version guard. Single shared
+  `db` instance; nothing else opens a connection.
+- **`auth.ts`** — request identity. Today it trusts the `X-Merchant-Id` header; a real
+  signed token would replace it without changing the call sites.
+- **`dal/`** — data-access layer. Order queries go through `ordersDal` so tenancy
+  filters, auditing, and caching have one home. `metrics.ts` still opens its own
+  connection and issues its own SQL; that is outstanding work.
+- **`routes/`** — Express routers, one file per resource. Routes validate input, call the
+  DAL, and serialize through the DTO mappers.
+- **`lib/`** — shared helpers with no Express or SQLite dependency:
+  - `time.ts` — the only translation between epoch milliseconds and canonical ISO 8601
+    UTC.
+  - `order-dto.ts` — maps a database row to the HTTP resource.
+
+## Data flow
+
+```
+HTTP request
+  → auth middleware (X-Merchant-Id)
+  → route (parse and validate the edge)
+  → ordersDal (SQL, tenant filter)
+  → db.ts (single connection)
+  → back up through order-dto (row → JSON resource)
+```
 
 ## Data model
 
 Two tables: `merchants`, `orders`. See `db.ts` for the canonical DDL.
 
-`orders.type` is one of `'sale' | 'refund'`. A refund row records that a sale
-was reversed; it does not by itself reverse the sale row.
+`orders.type` is one of `'sale' | 'refund'`. A refund row records that a sale was
+reversed; it does not by itself reverse the sale row.
+
+## Timestamps
+
+Every timestamp is `INTEGER`: Unix epoch milliseconds, UTC. Application code writes
+`created_at`; there is no SQL default. See `adr/0006-timestamp-storage.md`.
+
+The HTTP boundary speaks canonical ISO 8601 UTC (`YYYY-MM-DDTHH:mm:ss.sssZ`). The
+translation lives only in `src/lib/time.ts`, and rows are mapped through
+`src/lib/order-dto.ts` before they reach JSON. See `adr/0007-api-date-range.md`.
+
+The client owns timezone display. The server never converts zones.
+
+## Schema version
+
+`PRAGMA user_version` is `2`. On startup, `initSchema()` refuses a database whose version
+does not match, because `CREATE TABLE IF NOT EXISTS` does not alter existing tables. A
+refused database must be deleted and reseeded.
 
 ## Open items
 
-- ~~Wire `dashboard.tsx` once we pick a frontend framework~~ — went with static HTML+fetch instead. Doc stale.
-- Decide whether `analytics-events` is its own service or a route here.
-- Audit logging — TBD where it lives.
+- `metrics.ts` bypasses the DAL and opens a second connection; with `DB_PATH=:memory:`
+  that is a different database.
+- No migration path between schema versions; only reseed.
+- `ordersDal.getById` does not filter by merchant.
+- No request logging or rate limiting.

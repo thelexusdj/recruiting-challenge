@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-06 (Iteration 9).
+- **Last updated:** 2026-12-06 (Iteration 13).
 
 ## How to read this file
 
@@ -16,16 +16,16 @@ truth for unit order, dependencies, and status.
 | `pending` | Proposed, not authorized yet. |
 | `authorized` | Human approved the unit; implementation not started. |
 | `in progress` | Being implemented. |
+| `awaiting verification` | Code changed; the human has not run the checks yet. |
 | `blocked` | Waiting on a human decision or on human verification. |
 | `done` | Implemented, verified by the human, documented, audited. |
 | `dropped` | Decided not to do; reason recorded in the change log. |
 
 ## Current position
 
-- **Next unit:** U0 — reproducible baseline.
-- **In flight:** U14 (dependency alignment), pulled forward at human request on
-  2026-12-06, before U0. `package.json` is updated; human verification is pending.
-- **Blocked by:** nothing.
+- **Next unit:** U0 — reproducible baseline of the remaining issues.
+- **Awaiting commit:** U7 is implemented and verified, but not committed yet. U14 is
+  already committed (`7adb452`).
 - **Scope:** quality issues and documentation only. No feature from the `README.md`
   menu (A, B, C, or a fourth option) is part of this plan.
 
@@ -35,12 +35,12 @@ Listed in execution order, not in numeric order.
 
 | ID | Unit | Priority | Status | Depends on | ADR |
 |---|---|---|---|---|---|
-| U0 | Reproducible baseline + build evidence for D5 | core | pending | — | — |
+| U0 | Reproducible baseline of the remaining issues | core | pending | — | — |
 | U1 | Extract `createApp()` from `server.ts` | core | pending | U0 | app factory |
 | U2 | Single SQLite connection; metrics through the DAL | core | pending | U1 | single connection |
 | U3 | Test harness: isolated DB, fixtures, HTTP client | core | pending | U1, U2 | — |
 | U4 | Tenancy / IDOR in `GET /api/orders/:id` | core | pending | U3 | — |
-| U7 | Decision D3: `created_at` storage format | core | pending | U3 | timestamp format |
+| U7 | Decision D3: `created_at` storage format | core | done | U3 | 0006 timestamp storage, 0007 date range |
 | U6 | Decision D2: date-range contract + dashboard window | core | pending | U3, U7 | date range |
 | U5 | Decision D1: refund semantics in revenue and metrics | core | pending | U3 | refund semantics |
 | U8 | Decision D4: auth placeholder scope | core | pending | U3 | auth scope |
@@ -50,7 +50,7 @@ Listed in execution order, not in numeric order.
 | U12 | Executable architecture gates | core | pending | U2, U11 | gate strategy |
 | U15 | `docs/api.md` and `docs/architecture.md` | core | pending | U0–U12 | — |
 | U13 | DB constraints + composite index | optional | pending | U5, U9 | — |
-| U14 | Type/dependency hygiene | optional | in progress | — | — |
+| U14 | Type/dependency hygiene | optional | done | — | — |
 | U16 | Close-out: gates, audit, commit boundaries, browser check | core | pending | U15 | — |
 
 ## Open decisions
@@ -60,10 +60,10 @@ Each decision closes inside its unit and is recorded in an ADR before implementa
 | ID | Decision | Needed by | Status |
 |---|---|---|---|
 | D1 | Is revenue gross sales, or sales minus refunds? Does a refund subtract its amount? | U5 | open |
-| D2 | Is the range `[from, to)` or `[from, to]`? Who normalizes `to`? | U6 | open |
-| D3 | `CURRENT_TIMESTAMP` (`YYYY-MM-DD HH:MM:SS`) vs `toISOString()` (`...T...Z`): unify to UTC ISO? What happens to existing rows? | U7 | open |
+| D2 | Is the range `[from, to)` or `[from, to]`? Who normalizes `to`? | U7 | resolved: option C (ISO in, ISO out, epoch storage), half-open `[from, to)`; ADR-0007 |
+| D3 | `CURRENT_TIMESTAMP` (`YYYY-MM-DD HH:MM:SS`) vs `toISOString()` (`...T...Z`): unify to UTC ISO? What happens to existing rows? | U7 | resolved: INTEGER epoch ms, UTC, reseed required; ADR-0006 |
 | D4 | Keep the `X-Merchant-Id` placeholder as-is, or validate that the merchant exists? | U8 | open |
-| D5 | Express 4 runtime with `@types/express` 5: fix or document? | U14 | resolved: dev types aligned to Express 4; build evidence pending |
+| D5 | Express 4 runtime with `@types/express` 5: fix or document? | U14 | resolved: `@types/express` 4.17.25, build passes (commit 7adb452) |
 
 ## ADRs
 
@@ -74,6 +74,8 @@ Each decision closes inside its unit and is recorded in an ADR before implementa
 | 0003 | Defer the mandatory prompt-history final section | accepted |
 | 0004 | Append the audit entry on every AI response | accepted |
 | 0005 | Maintain a living plan in `PLAN.md` | accepted |
+| 0006 | Store timestamps as Unix epoch milliseconds in UTC | accepted |
+| 0007 | Speak ISO 8601 UTC at the HTTP boundary | accepted |
 
 ADR numbers are assigned when the file is created, so a proposal that is not yet
 authorized does not reserve a number for later units.
@@ -88,6 +90,15 @@ authorized does not reserve a number for later units.
   commit messages, and the mandatory final section of `prompt_history.md`. Those are
   human-written.
 
+## Verification log
+
+Recorded when the human runs the checks. A unit only becomes `done` with an entry here.
+
+| Date | Unit | Evidence |
+|---|---|---|
+| 2026-12-06 | U14 | `npm run build` passes with `@types/express` 4.17.25, installed from the regenerated lock (`better-sqlite3` 11.10.0, `express` 4.22.3). |
+| 2026-12-06 | U7 | `npm test` passes 12/12 across three files. Dashboard renders in the browser with readable dates; changing the OS timezone changes the displayed dates, so rendering follows the client zone. `curl` returns `400` for a date-only range and `200` with normalized bounds for canonical ISO. The boot-time schema refusal was not exercised because the database was deleted before starting. |
+
 ## Change log
 
 - **2026-12-01 (Iteration 7):** file created. Records plan v2: decisions D1–D4 promoted
@@ -100,3 +111,21 @@ authorized does not reserve a number for later units.
   `^5.0.0` to `^4.17.21` to match the installed Express 4. D5 closed on the type side;
   build evidence still pending. `package-lock.json` was deleted by the human, so installs
   are not reproducible until the regenerated lock is committed.
+- **2026-12-06 (Iteration 10):** human decided D3: all timestamps stored as `INTEGER`
+  Unix epoch milliseconds, UTC. U7 pulled forward and set to `blocked` until D2 (API
+  boundary format) is chosen. Two ADRs proposed: `adr/0006` (storage) and `adr/0007`
+  (date-range contract). No code changed in this turn.
+- **2026-12-06 (Iteration 11):** human asked about a third variant: ISO 8601 UTC on request
+  and response, epoch ms in storage. Assessed as viable; recorded as option C for D2.
+  Blocking point added: the DB row must not leak straight to JSON, so an explicit
+  row-to-DTO mapper is required. No code changed in this turn.
+- **2026-12-06 (Iteration 12):** D2 confirmed as option C. `adr/0006` and `adr/0007`
+  accepted. U7 implemented: schema v2 with INTEGER epoch ms, canonical ISO at the HTTP
+  boundary, `src/lib/time.ts`, `src/lib/order-dto.ts`, half-open ranges, schema-version
+  guard, seed and dashboard updated, three test files. U7 and U14 now await human
+  verification. Reseed required: the existing `data/dashboard.db` is legacy and the app
+  will refuse to start against it.
+- **2026-12-06 (Iteration 13):** human verification recorded. U7 and U14 are `done`; D5 is
+  resolved. U0 rescoped: the pre-change baseline for timestamps no longer exists, so U0 now
+  reproduces the remaining issues (tenancy, refunds, `limit`, XSS, error contract) against
+  the current build.

@@ -13,8 +13,14 @@ function money(cents) {
   return (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
 
-function isoDate(d) {
-  return d.toISOString().slice(0, 10);
+function isoFrom(epochMs) {
+  return encodeURIComponent(new Date(epochMs).toISOString());
+}
+
+function startOfLocalDay(epochMs) {
+  const date = new Date(epochMs);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
 }
 
 async function refresh() {
@@ -23,9 +29,12 @@ async function refresh() {
   uniqueCustomersEl.textContent = summary.unique_customers ?? '—';
   avgOrderEl.textContent = money(summary.avg_order_value_cents ?? 0);
 
-  const now = new Date();
-  const thirtyAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-  const revenue = await api(`/api/revenue?from=${isoDate(thirtyAgo)}&to=${isoDate(now)}`);
+  // Last 30 local calendar days, including today. The range is half-open:
+  // [start of (today - 29 days), start of tomorrow).
+  const now = Date.now();
+  const from = startOfLocalDay(now - 29 * 24 * 60 * 60 * 1000);
+  const to = startOfLocalDay(now) + 24 * 60 * 60 * 1000;
+  const revenue = await api(`/api/revenue?from=${isoFrom(from)}&to=${isoFrom(to)}`);
   revenue30dEl.textContent = money(revenue.revenue_cents ?? 0);
 
   const ordersRes = await api('/api/orders?limit=10');
@@ -33,7 +42,7 @@ async function refresh() {
   for (const o of ordersRes.orders ?? []) {
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td>${new Date(o.created_at).toLocaleDateString()}</td>
+      <td>${new Date(o.created_at).toLocaleString()}</td>
       <td>${o.customer_email}</td>
       <td>${o.type}</td>
       <td>${money(o.total_amount)}</td>

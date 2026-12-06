@@ -1,16 +1,49 @@
 import { Router } from 'express';
 import { ordersDal } from '../dal/orders-dal.js';
+import { toOrderDto } from '../lib/order-dto.js';
+import { parseIsoUtc } from '../lib/time.js';
 import { randomUUID } from 'node:crypto';
 
 export const ordersRouter = Router();
 
+const TIMESTAMP_HINT =
+  'expected canonical ISO 8601 UTC with milliseconds, e.g. 2026-12-01T00:00:00.000Z';
+
+/**
+ * `undefined`: absent. `null`: present but invalid. `number`: parsed bounds.
+ */
+function parseOptionalTimestamp(value: unknown): number | undefined | null {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') return null;
+  return parseIsoUtc(value) ?? null;
+}
+
 ordersRouter.get('/', (req, res) => {
+  const from = parseOptionalTimestamp(req.query.from);
+  const to = parseOptionalTimestamp(req.query.to);
+
+  if (from === null) {
+    res.status(400).json({ error: 'invalid_from', detail: TIMESTAMP_HINT });
+    return;
+  }
+  if (to === null) {
+    res.status(400).json({ error: 'invalid_to', detail: TIMESTAMP_HINT });
+    return;
+  }
+  if ((from === undefined) !== (to === undefined)) {
+    res.status(400).json({
+      error: 'incomplete_date_range',
+      detail: 'from and to must be provided together',
+    });
+    return;
+  }
+
   const orders = ordersDal.listByMerchant(req.merchantId!, {
-    from: typeof req.query.from === 'string' ? req.query.from : undefined,
-    to: typeof req.query.to === 'string' ? req.query.to : undefined,
+    from,
+    to,
     limit: typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined,
   });
-  res.json({ orders });
+  res.json({ orders: orders.map(toOrderDto) });
 });
 
 ordersRouter.get('/:id', (req, res) => {
@@ -19,7 +52,7 @@ ordersRouter.get('/:id', (req, res) => {
     res.status(404).json({ error: 'not_found' });
     return;
   }
-  res.json({ order });
+  res.json({ order: toOrderDto(order) });
 });
 
 ordersRouter.post('/', (req, res) => {
@@ -40,5 +73,5 @@ ordersRouter.post('/', (req, res) => {
     type: body.type ?? 'sale',
     status: 'completed',
   });
-  res.status(201).json({ order });
+  res.status(201).json({ order: toOrderDto(order) });
 });

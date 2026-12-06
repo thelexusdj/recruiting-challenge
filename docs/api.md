@@ -1,26 +1,85 @@
 # API reference
 
-> Quick-and-dirty. Not complete.
+All endpoints except `/api/health` require the `X-Merchant-Id` header. A missing header
+returns `401 { "error": "missing_merchant_id" }`. Errors use the shape
+`{ "error": string, "detail"?: string }`.
 
-All endpoints require the `X-Merchant-Id` header.
+## Timestamps
+
+- Storage is Unix epoch milliseconds in UTC. The API never exposes that representation.
+- Request timestamps (`from`, `to`) must be canonical ISO 8601 UTC:
+  `YYYY-MM-DDTHH:mm:ss.sssZ`.
+- Responses return `created_at` in the same canonical form.
+- Rejected with `400`: date-only values (`2026-12-01`), values without a designator
+  (`2026-12-01T00:00:00`), offsets such as `+00:00`, and non-ISO input. JavaScript parses
+  the first form as UTC and the second as local time, so they are not portable.
+- The server never converts timezones. The client chooses the window and renders results
+  in whatever zone it wants.
+
+## Date ranges
+
+Ranges are half-open: `from` is inclusive, `to` is exclusive. Both must be sent together;
+a half-specified range returns `400 { error: "incomplete_date_range" }`.
 
 ## `GET /api/health`
+
 No auth. Returns `{ ok: true }`.
 
 ## `GET /api/orders`
-List orders for the authenticated merchant. Optional query: `from`, `to`, `limit`.
+
+Query: `from`, `to` (ISO 8601 UTC, both or neither), `limit` (default 100).
+Returns `{ orders: Order[] }`, newest first.
+
+`Order`:
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | UUID. |
+| `merchant_id` | string | |
+| `customer_email` | string | |
+| `total_amount` | integer | Cents. A `refund` row stores a positive amount. |
+| `type` | `"sale"` \| `"refund"` | A refund row does not reverse its sale row. |
+| `status` | string | |
+| `created_at` | string | Canonical ISO 8601 UTC. |
 
 ## `GET /api/orders/:id`
-Get a single order by ID.
+
+Returns `{ order: Order }` or `404 { error: "not_found" }`.
+
+Known issue: this endpoint does not filter by merchant yet (see `PLAN.md`, U4).
 
 ## `POST /api/orders`
-Body: `{ customer_email, total_amount, type? }`.
 
-## `GET /api/revenue?from=...&to=...`
-Total revenue for the merchant in the date range.
+Body: `{ customer_email, total_amount, type? }`. Returns `201 { order: Order }`.
+
+Known gaps: input is only type-checked, not validated (see `PLAN.md`, U9).
+
+## `GET /api/revenue?from=<ISO>&to=<ISO>`
+
+Both bounds required.
+
+```json
+{
+  "merchant_id": "m_acme",
+  "from": "2026-11-07T00:00:00.000Z",
+  "to": "2026-12-07T00:00:00.000Z",
+  "revenue_cents": 123400,
+  "revenue": 1234
+}
+```
+
+`from` and `to` echo the normalized bounds that were applied, not the raw input.
+`revenue` is a float in major units kept for backward compatibility; prefer
+`revenue_cents`.
+
+Known issue: refunds are summed as positive revenue (see `PLAN.md`, U5).
 
 ## `GET /api/metrics/summary`
-TODO: document fields.
+
+Returns `{ merchant_id, total_orders, unique_customers, avg_order_value_cents }`.
 
 ## `GET /api/metrics/top-customers`
-TODO: document fields.
+
+Query: `limit` (default 5). Returns
+`{ customers: [{ customer_email, order_count, total_spent }] }`, highest `total_spent`
+first.

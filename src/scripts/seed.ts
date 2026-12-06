@@ -15,10 +15,9 @@ const CUSTOMERS = [
   'felipe@example.com',
 ];
 
-function randomDateInLast90Days(): string {
-  const now = Date.now();
+function randomDateInLast90Days(): number {
   const offsetMs = Math.floor(Math.random() * 90 * 24 * 60 * 60 * 1000);
-  return new Date(now - offsetMs).toISOString();
+  return Date.now() - offsetMs;
 }
 
 export function seedIfEmpty(): void {
@@ -27,9 +26,10 @@ export function seedIfEmpty(): void {
   if (existing.n > 0) return;
 
   const insertMerchant = db.prepare(
-    `INSERT OR IGNORE INTO merchants (id, name) VALUES (?, ?)`,
+    `INSERT OR IGNORE INTO merchants (id, name, created_at) VALUES (?, ?, ?)`,
   );
-  for (const m of MERCHANTS) insertMerchant.run(m.id, m.name);
+  const merchantsCreatedAt = Date.now();
+  for (const m of MERCHANTS) insertMerchant.run(m.id, m.name, merchantsCreatedAt);
 
   const insertOrder = db.prepare(
     `INSERT INTO orders (id, merchant_id, customer_email, total_amount, type, status, created_at)
