@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-06 (Iteration 22).
+- **Last updated:** 2026-12-06 (Iteration 27).
 
 ## How to read this file
 
@@ -23,9 +23,9 @@ truth for unit order, dependencies, and status.
 
 ## Current position
 
-- **Next unit:** U2 — single SQLite connection; metrics through the DAL. Awaiting
-  authorization. It also removes the last `TEMPORARY` entry from the orders-SQL allowlist.
-- **Then:** U1 (app factory), U3 (harness).
+- **Next unit:** U1 — extract `createApp()` from `server.ts`. Awaiting authorization.
+- **Then:** U3 (test harness), then the correctness units (U5 refunds, U6 dates, U9
+  validation, U10 errors).
 - **Awaiting commit:** U4 is verified but not committed. U7 and the evidence note are in
   `43ed7c5` and `9a73491`.
 - **Scope:** quality issues and documentation only. No feature from the `README.md`
@@ -39,7 +39,7 @@ Listed in execution order, not in numeric order.
 |---|---|---|---|---|---|
 | U0 | Reproducible baseline of the remaining issues | core | done | — | — |
 | U1 | Extract `createApp()` from `server.ts` | core | pending | U0 | app factory |
-| U2 | Single SQLite connection; metrics through the DAL | core | pending | — | single connection |
+| U2 | Single SQLite connection; metrics through the DAL | core | done | — | 0011 single connection |
 | U3 | Test harness: isolated DB, fixtures, HTTP client | core | pending | U1, U2 | — |
 | U4 | Tenancy / IDOR in `GET /api/orders/:id` | core | done | U3 | 0008 tenant scoping |
 | U4b | Tenant contract: brand the merchant id, scan all of `src/`, drop the `!` assertions | core | done | U4 | 0009 tenant contract, 0010 auth validation |
@@ -81,6 +81,7 @@ Each decision closes inside its unit and is recorded in an ADR before implementa
 | 0008 | Tenant scoping is a DAL invariant | accepted |
 | 0009 | Make tenant scoping a compiler and repository contract | accepted |
 | 0010 | Reject unknown merchants at the identity layer | accepted |
+| 0011 | One connection, one DAL | accepted |
 
 ADR numbers are assigned when the file is created, so a proposal that is not yet
 authorized does not reserve a number for later units.
@@ -122,6 +123,7 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
 | 2026-12-06 | U7 | `npm test` passes 12/12 across three files. Dashboard renders in the browser with readable dates; changing the OS timezone changes the displayed dates, so rendering follows the client zone. `curl` returns `400` for a date-only range and `200` with normalized bounds for canonical ISO. The boot-time schema refusal was not exercised because the database was deleted before starting. |
 | 2026-12-06 | U4 | `GET /api/orders/:id` returns `200` for the owning merchant and `404` for another merchant. `npm run build` passes and `npm test` passes 16/16 across four files. |
 | 2026-12-06 | U4b | `npm run build` is clean after the `req.params` narrowing and `npm test` passes 21/21 across five files. |
+| 2026-12-06 | U2 | `diff` of `/api/metrics/summary` and `/api/metrics/top-customers` shows no difference. The "before" capture was taken with the change reverted and then restored, so the comparison is against unmodified code, not a vacuous self-comparison. `npm run build` clean; `npm test` 27/27 across seven files. |
 
 ## Change log
 
@@ -185,3 +187,13 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
   explicit narrowing to `404`, not by a cast. Consequence recorded in `adr/0009`.
 - **2026-12-06 (Iteration 22):** U4b `done` — build clean, `npm test` 21/21 across five
   files. U2 proposed next; it removes the temporary allowlist entry for `routes/metrics.ts`.
+- **2026-12-06 (Iteration 25):** U2-min implemented. `adr/0011` accepted. Metrics SQL moved
+  to `ordersDal`; `readConnection()` added as the only seam, used by stale-tolerant
+  aggregates only. New `test/metrics.test.ts` and `test/architecture.test.ts`; the
+  orders-SQL allowlist now has no exceptions. Process failure recorded: iterations 23 and
+  24 were not appended to `prompt_history.md` when they happened and were backfilled.
+- **2026-12-06 (Iteration 26):** U2 `done`. The human reports the metrics parity `diff` is
+  empty, so my statement that the check was no longer possible was wrong. Correction
+  recorded in the transcript. U1 proposed next.
+- **2026-12-06 (Iteration 27):** the human confirmed the U2 parity capture was taken with
+  the change reverted and then restored, so the evidence stands. Verification log updated.

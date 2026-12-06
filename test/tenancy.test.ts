@@ -24,7 +24,6 @@ const ORDERS_ALLOWLIST = new Map<string, string>([
   ['db.ts', 'owns the DDL'],
   ['dal/orders-dal.ts', 'the data access layer'],
   ['scripts/seed.ts', 'fixture generator, runs once against an empty database'],
-  ['routes/metrics.ts', 'TEMPORARY: its inline SQL moves to the DAL in U2'],
 ]);
 
 let seeded = false;

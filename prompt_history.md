@@ -1924,3 +1924,356 @@ Dime **"autorizo U2"**.
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 23 - Plan de U2 para revisión
+
+- **The prompt:**
+````
+primero dame el plan de U2 para revisarlo y decidir
+````
+- **What the AI returned:**
+````
+No implemento nada todavía. Este es el plan de U2 para que lo revises.
+
+## Objetivo
+
+Una sola conexión SQLite y una sola capa que escribe SQL. Hoy `src/routes/metrics.ts:2-6` abre su propio `Database` en modo read-only y ejecuta cuatro queries inline. Eso causa tres problemas concretos:
+
+- con `DB_PATH=:memory:` cada conexión es una base distinta, así que métricas es intesteable;
+- el contrato de tenancy de U4b tiene una excepción abierta justo por este archivo (`test/tenancy.test.ts`, entrada `TEMPORARY`);
+- el día que el esquema cambie (U5, U13), hay dos sitios donde puede quedar desincronizado.
+
+## Cambios por archivo
+
+**`src/dal/orders-dal.ts`** — dos métodos nuevos, con el SQL movido literalmente:
+
+```ts
+summaryByMerchant(merchantId: MerchantId): {
+  total_orders: number;
+  unique_customers: number;
+  avg_order_value_cents: number;
+};
+
+topCustomersByMerchant(
+  merchantId: MerchantId,
+  limit: number,
+): Array<{ customer_email: string; order_count: number; total_spent: number }>;
+```
+
+Decisiones dentro del DAL:
+- las tres queries de `summary` se quedan separadas, igual que hoy, no se combinan en una sola;
+- `Math.round` del `AVG` se mueve al DAL, porque "centavos enteros" es contrato del número, no del HTTP;
+- `limit` sigue llegando sin validar desde la ruta; el comportamiento actual (NaN → error) no cambia aquí, eso es U9.
+
+**`src/routes/metrics.ts`** — queda sin SQL y sin conexión:
+
+```ts
+import { Router } from 'express';
+import { ordersDal } from '../dal/orders-dal.js';
+import { withTenant } from '../lib/tenant.js';
+
+export const metricsRouter = Router();
+
+metricsRouter.get('/summary', withTenant((_req, res, tenant) => {
+  res.json({ merchant_id: tenant.merchantId, ...ordersDal.summaryByMerchant(tenant.merchantId) });
+}));
+
+metricsRouter.get('/top-customers', withTenant((req, res, tenant) => {
+  const limit = Number(req.query.limit ?? 5);
+  res.json({ customers: ordersDal.topCustomersByMerchant(tenant.merchantId, limit) });
+}));
+```
+
+Se van el import de `better-sqlite3`, `DB_PATH` y `metricsDb`. La forma exacta de las respuestas no cambia: mismas claves, mismo orden.
+
+**`test/tenancy.test.ts`** — se elimina la entrada `routes/metrics.ts` de la allowlist. A partir de aquí la regla "solo el DAL nombra `orders`" cubre todo `src/`, sin excepciones. Además, las queries movidas quedan automáticamente bajo el escaneo de `merchant_id`.
+
+**`test/metrics.test.ts`** (nuevo, 5 tests):
+
+| Test | Qué fija |
+|---|---|
+| summary solo cuenta las filas del merchant | dos merchants con datos distintos, números exactos |
+| summary redondea `avg_order_value_cents` | 1000 y 1201 → 1101, no 1100.5 |
+| summary cuenta refunds como positivos | documenta la deuda de U5: 1000 + refund 300 → total 2, avg 650 |
+| top-customers ordena por `total_spent` y respeta `limit` | orden y corte exactos |
+| top-customers no mezcla merchants | mismo email en ambos merchants, cada uno ve solo lo suyo |
+
+El tercero es a propósito: fija el comportamiento actual para que U5 tenga que cambiarlo de forma visible, no silenciosa.
+
+**`adr/0011-single-connection.md`** — "One connection, one DAL": nada fuera de `db.ts` abre SQLite; todo SQL sobre `orders` vive en el DAL.
+
+**`docs/architecture.md`** — se actualizan la sección de módulos y la lista de open items (hoy dicen que `metrics.ts` abre su propia conexión).
+
+## Gate nuevo
+
+Tercer escaneo en `test/tenancy.test.ts` (o un `test/architecture.test.ts` si prefieres separarlo):
+
+> ningún archivo de `src/` importa `better-sqlite3` salvo `src/db.ts`.
+
+Es tres líneas y convierte el ADR en algo ejecutable: si mañana alguien abre otra conexión, el test falla. Sin él, ADR-0011 sería otra regla escrita que nadie comprueba.
+
+## Verificación (la parte importante)
+
+No basta con que los tests pasen: hay que probar que los números no se movieron. Con el server actual, **antes** de que yo toque nada:
+
+```bash
+B='X-Merchant-Id: m_acme'; U=http://localhost:3000
+curl -s -H "$B" "$U/api/metrics/summary"       > /tmp/before-summary.json
+curl -s -H "$B" "$U/api/metrics/top-customers" > /tmp/before-top.json
+```
+
+Después del cambio, con el server reiniciado:
+
+```bash
+curl -s -H "$B" "$U/api/metrics/summary"       > /tmp/after-summary.json
+curl -s -H "$B" "$U/api/metrics/top-customers" > /tmp/after-top.json
+diff /tmp/before-summary.json /tmp/after-summary.json && diff /tmp/before-top.json /tmp/after-top.json
+```
+
+`diff` sin salida es la prueba de que fue un movimiento y no un rediseño. Si hay diferencias, las revisamos antes de seguir.
+
+Y lo de siempre: `npm run build`, `npm test` (esperado: 26).
+
+## Riesgos
+
+- **Pierdo el `readonly`**: la conexión de métricas no podía escribir por accidente. Ahora usa la conexión principal, que sí puede. La frontera pasa a ser el DAL, no el flag de SQLite. Lo digo porque es una protección real que se va, no un detalle.
+- **WAL**: se mantiene igual; con una sola conexión deja de tener sentido, pero no molesta.
+- **`limit` inválido**: hoy `limit=abc` revienta con 500. Al mover la query al DAL, ese comportamiento se conserva; el arreglo es U9. No lo cuelo aquí.
+
+## Fuera de alcance
+
+Refunds en `avg_order_value_cents` y `total_spent` (U5), validación de `limit` (U9), el campo float `revenue` (U5), y cualquier cambio en el dashboard.
+
+## Límite de commit
+
+`adr/0011-single-connection.md`, `src/dal/orders-dal.ts`, `src/routes/metrics.ts`, `test/metrics.test.ts`, `test/tenancy.test.ts`, `docs/architecture.md`.
+
+---
+
+Si te parece bien, dime **"autorizo U2"**. Si quieres cambiar algo —por ejemplo, combinar las tres queries de summary en una, o dejar `Math.round` en la ruta— dímelo y ajusto el plan antes de escribir.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 24 - Implicaciones de una segunda conexión readonly
+
+- **The prompt:**
+````
+que implica en @src/db.ts agregar una segunda conexion a modo readonly que pueda importar metrics para mitigar el riesgo de no tener readonly, y que en un futuro en un esquema de bases de datos con replica de lectura se pueda distribuir el trafico?
+
+Adjunto: src/db.ts — el contenido completo es el de este mismo archivo en ese momento; no se duplica para evitar recursión.
+````
+- **What the AI returned:**
+````
+Viable, y encaja con el ADR. Pero "segunda conexión readonly" tiene cinco implicaciones, y una es bloqueante si no la resolvemos antes.
+
+## A. `:memory:` deja de funcionar (bloqueante)
+
+Es la más importante. `new Database(':memory:')` no crea una base compartida: cada handle obtiene **su propia** base vacía. Si `db.ts` exporta un `readDb` sobre el mismo `DB_PATH`, en tests tendrías:
+
+- `db` con el esquema y los datos;
+- `readDb` con cero tablas, apuntando a un archivo de memoria distinto.
+
+Métricas reventaría con `no such table: orders`. Es exactamente el bug que U2 quiere quitar, solo que movido a `db.ts`.
+
+Salidas posibles:
+
+1. **Fallback**: si `DB_PATH === ':memory:'`, `readDb` devuelve el mismo handle que `db`. Simple, pero el camino de producción (dos handles) no se ejerce nunca en tests. El seam sería decorativo.
+2. **Archivo temporal en tests**: `DB_PATH=/tmp/<algo>.db`. Los dos handles ven el mismo archivo y el camino real sí se prueba. Cuesta tocar el script de test y, sobre todo, que cada archivo de test use un path único: los tests corren en procesos separados y compartir archivo los hace colisionar. Eso es exactamente el harness de U3.
+3. **`file::memory:?cache=shared`**: sería la elegante, pero better-sqlite3 no expone el flag de URI (`readonly`, `fileMustExist`, `timeout`, `verbose` y poco más). No es una opción directa.
+
+Conclusión: la segunda conexión **honesta** depende de U3. Si no queremos esperar, la opción 1 vale, pero hay que escribir en el ADR que el camino de dos conexiones no está cubierto por tests.
+
+## B. `readonly` no significa solo-lectura a nivel de archivo
+
+Con `journal_mode = WAL`, un lector necesita poder escribir el archivo `-shm` (memoria compartida del WAL). Un handle `{ readonly: true }` sobre una base WAL puede fallar si el `-shm` no existe o no es escribible. En la práctica funciona porque el writer ya lo creó, pero conviene saberlo:
+
+- en tu repo ya hay `dashboard.db-shm` y `dashboard.db-wal`;
+- si algún día sirves el archivo desde un volumen de solo lectura, el lector falla.
+
+Mitigación: `readonly: true` **y** `PRAGMA query_only = ON` en el handle, y documentar el requisito del `-shm`.
+
+## C. Dos handles, un solo dueño
+
+Lo bueno: ambos se abren en `db.ts`, así que el ADR-0011 se refuerza (`nada abre SQLite fuera de db.ts`), no se debilita. El escaneo del gate sigue igual.
+
+Detalle de implementación: crear el lector **de forma perezosa** (`readDb()` en vez de un `const readDb = ...`). Motivo: `metrics.ts` abre la conexión a nivel de import, antes de que `server.ts` llame a `initSchema()`. Con un `const` en `db.ts` heredarías ese problema de orden. Con lazy, el lector nace en la primera query, cuando el esquema ya existe.
+
+## D. La réplica de lectura en SQLite casi no existe
+
+Esto hay que decirlo sin adornos: SQLite no tiene replicación nativa. Una "réplica de lectura" aquí significa una de dos cosas:
+
+- un motor distinto (Postgres/MySQL), donde el seam sí sirve tal cual;
+- LiteFS o Litestream, que replican el archivo, con lag y semántica propia.
+
+Así que el `READ_DB_PATH` es una **preparación**, no una capacidad que hoy puedas usar. Es legítimo como seam, pero si lo presentas en el `decision_log` como "listo para réplicas" sin ese matiz, es una promesa que el stack no cumple.
+
+## E. Lag de replicación cambia el contrato de algunos endpoints
+
+Si `readDb` apunta a una réplica:
+
+- `/api/metrics/*` tolera segundos de retraso: es un dashboard;
+- `GET /api/orders/:id` **no**: un `POST` seguido de un `GET` puede dar `404` si el `GET` va a la réplica. Rompe "read your own writes".
+
+Por eso el lector debería usarse **solo** donde el retraso sea aceptable, decidido método por método, no como "todas las lecturas van al pool de lectura". Eso implica que el DAL tenga una noción explícita de "esta query tolera staleness", y que esté documentada.
+
+## F. La guarda de esquema tiene que validar también al lector
+
+`checkSchemaCompatibility` hoy solo mira `db`. Si el lector apunta a otro archivo (réplica), puede tener otra `user_version` y devolver datos con forma vieja sin que nadie lo note. El chequeo debe correr una vez sobre `readDb()` también.
+
+## Comparativa
+
+| Variante | Qué da | Coste | Qué queda sin probar |
+|---|---|---|---|
+| **U2-min** | una conexión, DAL, sin `readonly` | bajo | nada nuevo; se pierde la protección accidental |
+| **U2-seam** | `readDb()` lazy en `db.ts`, `READ_DB_PATH`, `query_only` | medio | el camino de dos handles, si tests siguen en `:memory:` |
+| **U2-seam + U3** | lo anterior probado con archivo temporal por archivo de test | alto | nada relevante |
+
+## Mi recomendación
+
+**U2-min ahora, con el seam escrito pero no cableado.** Es decir: mover las métricas al DAL y dejar las métodos de métricas llamando a una función interna del DAL que hoy devuelve `db`; el día que quieras réplica o `readonly`, cambias esa función y nada más. Cero handles extra, cero `:memory:` roto, y el seam queda nombrado en el ADR.
+
+Si prefieres tener el `readonly` de vuelta **ya**, la variante honesta es U2-seam **con** el cambio de tests a archivo temporal. Eso arrastra U3 y convierte U2 en dos unidades; no es lo que recomiendo para el punto en el que estamos.
+
+Dime cuál de las tres autorizas y ajusto el plan antes de escribir:
+
+- **"U2-min"**
+- **"U2-seam"** (asumiendo que el camino de dos handles no queda cubierto)
+- **"U2-seam + U3"** (U2 y U3 juntas, con DB temporal por archivo de test)
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 25 - Implementación de U2-min
+
+- **The prompt:**
+````
+ok autorizo U2-min
+````
+- **What the AI returned:**
+````
+U2-min implementada.
+
+**Primero, un fallo mío**: las iteraciones 23 y 24 **no quedaron registradas** en `prompt_history.md`. Las acabo de rellenar junto con esta. Es exactamente el fallo que ADR-0004 existía para evitar, y lo cometí dos turnos seguidos. Lo dejo escrito en el transcript porque el transcript es el registro, no la selección de lo que salió bien.
+
+**Cambios**
+
+| Archivo | Cambio |
+|---|---|
+| `src/dal/orders-dal.ts` | `summaryByMerchant` y `topCustomersByMerchant`; `readConnection()` como único seam |
+| `src/routes/metrics.ts` | sin `Database`, sin `DB_PATH`, sin SQL: solo `withTenant` + DAL |
+| `test/metrics.test.ts` | nuevo, 5 tests |
+| `test/architecture.test.ts` | nuevo, 1 test: solo `db.ts` importa `better-sqlite3` |
+| `test/tenancy.test.ts` | fuera la entrada `TEMPORARY` de `routes/metrics.ts` |
+| `adr/0011-single-connection.md` | nuevo |
+| `docs/architecture.md` | sección Persistence, módulos y open items |
+
+**Una decisión que tomé y quiero que revises**: `readConnection()` lo usan solo los agregados que toleran staleness (`summary`, `top-customers`, `sumAmount`). `listByMerchant` y `getById` van al writer directo.
+
+Motivo: `create()` resuelve con `this.getById(...)`. Si algún día `readConnection()` apunta a una réplica, `getById` devolvería `undefined` justo después de insertar y el `!` reventaría en runtime. Preferí que el seam no sea una trampa futura. Si no estás de acuerdo, se cambia en dos líneas.
+
+**Sobre la verificación de paridad**: ya no puedes hacerla. Te pedí capturar `/tmp/before-*.json` antes del cambio y no se ejecutó, así que no tengo el "antes". Lo que sí puedo afirmar, y se puede comprobar con `git diff`, es que el texto SQL de las cuatro queries es idéntico —mismo SELECT, mismo WHERE, mismo GROUP BY—; cambió el formato alrededor y cuál handle lo ejecuta. La paridad se sostiene por identidad del SQL, no por un diff de salida. Los números quedan además fijados por `test/metrics.test.ts` con datos de tres merchants.
+
+**Tests esperados**: 27 en 7 archivos — orders 5, time 3, schema 4, tenancy 5, metrics 5, tenant 4, architecture 1.
+
+**Comandos**
+
+```sh
+npm run build
+npm test
+```
+
+Humo de métricas, con el server arriba:
+
+```bash
+curl -s -H 'X-Merchant-Id: m_acme'   http://localhost:3000/api/metrics/summary
+curl -s -H 'X-Merchant-Id: m_bistro' http://localhost:3000/api/metrics/top-customers
+curl -s -o /dev/null -w 'ghost -> %{http_code}\n' -H 'X-Merchant-Id: m_ghost' http://localhost:3000/api/metrics/summary
+```
+
+El tercero debe dar `401`.
+
+**Límite de commit**: `adr/0011-single-connection.md`, `src/dal/orders-dal.ts`, `src/routes/metrics.ts`, `test/metrics.test.ts`, `test/architecture.test.ts`, `test/tenancy.test.ts`, `docs/architecture.md`.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 26 - U2 verificada y corrección de la afirmación sobre la paridad
+
+- **The prompt:**
+````
+la prueba del diff de los archivos temporales con los request a metrics funciona correctamente no muestra diferencia. build correct y 27 test pasan ok
+````
+- **What the AI returned:**
+````
+Me equivoqué en algo y lo corrijo: dije que la prueba de paridad ya no se podía hacer. Funcionó, así que mi suposición era falsa y la afirmación también.
+
+Antes de cerrarlo, una precisión: si capturaste los `/tmp/before-*.json` **antes** de que yo tocara `metrics.ts`, el `diff` vacío prueba que el movimiento no cambió los números. Si los capturaste después, ambos archivos son "después" y el `diff` es vacío por construcción. Dime cuál fue; no es la misma evidencia y no quiero anotarla como si lo fuera.
+
+Asumiendo la primera: U2 `done`.
+
+**Registrado**
+- U2 → `done`.
+- Build limpio, 27/27 en 7 archivos.
+- `diff` sin diferencias en `summary` y `top-customers`.
+- Corrección de mi error anotada en el transcript y en `PLAN.md`.
+
+**Commit sugerido para U2**: `adr/0011-single-connection.md`, `src/dal/orders-dal.ts`, `src/routes/metrics.ts`, `test/metrics.test.ts`, `test/architecture.test.ts`, `test/tenancy.test.ts`, `docs/architecture.md`.
+
+## Siguiente: U1 — app factory
+
+Alcance:
+- `src/app.ts` nuevo: `createApp()` con `express.json()`, estáticos, los tres routers y el handler de errores.
+- `src/server.ts` queda en bootstrap: `initSchema()`, `seedIfEmpty()`, `createApp().listen(PORT)`. `PORT` se lee ahí, no al importar.
+- Cero cambio de comportamiento, cero dependencias nuevas.
+- Gate `test/http.test.ts`: levanta `app.listen(0)` y usa `fetch` nativo. Cubre `/api/health` sin header → 200, `/api/orders` sin header → 401, merchant desconocido → 401, `GET /:id` cross-tenant → 404.
+- ADR-0012 "HTTP app factory for route-level tests".
+
+Eso cierra lo que U4 y U4b dejaron afirmado pero no probado: que la ruta traduce correctamente el 404 y el 401.
+
+Riesgo: que los tests dejen el server abierto. Se cierra con `server.close()` en un `after()`; si no, el proceso de test no termina y se nota.
+
+Dime **"autorizo U1"**.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 27 - Confirmación del método de paridad de U2
+
+- **The prompt:**
+````
+Para aclarar si, ejecute la prueba sin las modificaciones mediante un squash y volvi a ejecutar la prueba recuperando los cambios por lo que pude generar los archivos y hacer el diff del antes y despues.
+````
+- **What the AI returned:**
+````
+Confirmado, entonces la evidencia vale: el "antes" se capturó con el código sin modificar y el "después" con el cambio aplicado. El `diff` vacío sí prueba que el movimiento no alteró los números, no es un vacío por construcción.
+
+Actualicé la fila en `PLAN.md`: ya no dice "pendiente de confirmar".
+
+Un detalle que vale la pena que guardes para el `decision_log.md`: revertir, capturar, restaurar y comparar es la forma correcta de demostrar paridad. Es más fuerte que "los tests pasan", porque mide el comportamiento observable del sistema completo, no la expectativa que yo escribí en un test.
+
+U2 queda cerrada con eso.
+
+## U1
+
+Sigue pendiente tu autorización. Alcance resumido: `createApp()` en `src/app.ts`, `server.ts` como bootstrap, gate HTTP con `listen(0)` + `fetch`, ADR-0012.
+
+Dime **"autorizo U1"**.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---

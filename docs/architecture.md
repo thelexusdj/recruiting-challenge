@@ -11,9 +11,9 @@
 - **`auth.ts`** — request identity. Reads `X-Merchant-Id`, rejects unknown merchants, and
   resolves it into a `TenantContext`. A signed token would replace this file and nothing
   else. See `adr/0010-auth-identity-validation.md`.
-- **`dal/`** — data-access layer. Order queries go through `ordersDal` so tenancy
-  filters, auditing, and caching have one home. `metrics.ts` still opens its own
-  connection and issues its own SQL; that is outstanding work.
+- **`dal/`** — data-access layer. Every order query, aggregates included, goes through
+  `ordersDal` so tenancy filters, auditing, and caching have one home. `readConnection()` is
+  the single seam that decides which handle stale-tolerant reads use (ADR-0011).
 - **`routes/`** — Express routers, one file per resource. Routes validate input, call the
   DAL, and serialize through the DTO mappers.
 - **`lib/`** — shared helpers with no Express or SQLite dependency:
@@ -48,7 +48,6 @@ Tenant scoping is a contract in three layers (ADR-0009).
   compile.
 - **Structure.** Only `db.ts` (DDL), `dal/orders-dal.ts` and `scripts/seed.ts` may name the
   `orders` table in SQL, and every DAL statement touching it must carry `merchant_id`.
-  `routes/metrics.ts` is a temporary exception until its SQL moves to the DAL (U2).
 - **HTTP edge.** `withTenant(handler)` hands the handler a resolved `TenantContext` and
   answers `401` if none exists, so a router mounted without the auth middleware cannot run
   unscoped.
@@ -76,9 +75,17 @@ The client owns timezone display. The server never converts zones.
 does not match, because `CREATE TABLE IF NOT EXISTS` does not alter existing tables. A
 refused database must be deleted and reseeded.
 
+## Persistence
+
+Exactly one SQLite handle exists, created in `db.ts`. A source scan in
+`test/architecture.test.ts` fails if any other file imports `better-sqlite3` (ADR-0011).
+
+Reads that must observe the caller's own write (order list, order by id) use the writer.
+Stale-tolerant aggregates (metrics, revenue) go through `readConnection()`, which today
+returns the same handle; pointing it at a replica would be a change in one function. SQLite
+has no native replication, so that seam is preparation, not a capability.
+
 ## Open items
 
-- `metrics.ts` bypasses the DAL and opens a second connection; with `DB_PATH=:memory:`
-  that is a different database.
 - No migration path between schema versions; only reseed.
 - No request logging or rate limiting.
