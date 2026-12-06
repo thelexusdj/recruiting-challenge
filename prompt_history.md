@@ -1408,3 +1408,158 @@ Dime **"autorizo U0"** y te paso el bloque exacto de `curl`. Si prefieres saltar
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 14 - U0 autorizada: bloque de reproducción de los issues restantes
+
+- **The prompt:**
+````
+autorizo U0
+````
+- **What the AI returned:**
+````
+U0 autorizada. Es solo evidencia: no toco código. Deja `npm run dev` corriendo y pega este bloque completo.
+
+```bash
+BASE=http://localhost:3000
+A='X-Merchant-Id: m_acme'
+B='X-Merchant-Id: m_bistro'
+
+printf '\n### 1. Cross-tenant read (IDOR)\n'
+ID=$(curl -s -H "$A" "$BASE/api/orders?limit=1" | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(r.orders[0].id)')
+printf 'm_acme order id: %s\n' "$ID"
+printf 'as m_acme   -> '; curl -s -o /dev/null -w '%{http_code}\n' -H "$A" "$BASE/api/orders/$ID"
+printf 'as m_bistro -> '; curl -s -o /dev/null -w '%{http_code}\n' -H "$B" "$BASE/api/orders/$ID"
+curl -s -H "$B" "$BASE/api/orders/$ID"; printf '\n'
+
+printf '\n### 2. Refunds counted as revenue\n'
+FROM=$(node -e 'console.log(new Date(Date.now()-3600000).toISOString())')
+TO=$(node -e 'console.log(new Date(Date.now()+3600000).toISOString())')
+printf 'window: %s .. %s\n' "$FROM" "$TO"
+printf 'before: '; curl -s -H "$A" "$BASE/api/revenue?from=$FROM&to=$TO"; printf '\n'
+curl -s -o /dev/null -X POST -H "$A" -H 'Content-Type: application/json' -d '{"customer_email":"probe@example.com","total_amount":1000,"type":"sale"}' "$BASE/api/orders"
+curl -s -o /dev/null -X POST -H "$A" -H 'Content-Type: application/json' -d '{"customer_email":"probe@example.com","total_amount":300,"type":"refund"}' "$BASE/api/orders"
+printf 'after : '; curl -s -H "$A" "$BASE/api/revenue?from=$FROM&to=$TO"; printf '\n'
+
+printf '\n### 3. limit is not validated\n'
+for L in 1 0 -1 abc; do
+  printf 'limit=%-4s -> ' "$L"
+  curl -s -H "$A" "$BASE/api/orders?limit=$L" | node -e 'const s=require("fs").readFileSync(0,"utf8");try{const r=JSON.parse(s);console.log(Array.isArray(r.orders)?r.orders.length+" orders":JSON.stringify(r))}catch(e){console.log("non-JSON response")}'
+done
+
+printf '\n### 4. Malformed JSON\n'
+printf 'status: '
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "$A" -H 'Content-Type: application/json' -d '{oops' "$BASE/api/orders"
+curl -s -X POST -H "$A" -H 'Content-Type: application/json' -d '{oops' "$BASE/api/orders"; printf '\n'
+
+printf '\n### 5. Stored XSS\n'
+curl -s -o /dev/null -w 'payload status: %{http_code}\n' -X POST -H "$A" -H 'Content-Type: application/json' -d '{"customer_email":"<img src=x onerror=alert(document.domain)>","total_amount":100}' "$BASE/api/orders"
+
+printf '\n### 6. Unknown API route\n'
+curl -s -i "$BASE/api/nope" | head -n 6
+```
+
+**Qué debe salir, y por qué importa**
+
+| # | Esperado hoy | Qué demuestra |
+|---|---|---|
+| 1 | `200` en ambas y el JSON de `m_acme` devuelto a `m_bistro` | fuga entre tenants (U4) |
+| 2 | `after - before = 1300`, no `700` | el refund suma en vez de restar (U5) |
+| 3 | `limit=0` → 0 órdenes, `limit=-1` → todas, `limit=abc` → 500 o sin límite | el parámetro no se valida (U9) |
+| 4 | `500` con `{"error":"internal_error"}` | un error de parsing tratado como fallo interno (U10) |
+| 5 | `201` y `alert()` al abrir el dashboard | XSS almacenado (U11) |
+| 6 | `404` en HTML, no en JSON | contrato de errores inconsistente (U10) |
+
+**Sobre el punto 3**: con ~40 órdenes sembradas, `limit=-1` devuelve lo mismo que el default 100, así que el bypass no se ve dramático. Lo que se ve es que se acepta sin validar. Si quieres evidencia dura del bypass, te paso un loop que crea 120 órdenes y después comparo `limit=100` contra `limit=-1`.
+
+**Sobre el punto 5**: deja una fila con HTML en `customer_email`. Es inocua y desaparece en el próximo reseed; no la borro yo.
+
+**Qué necesito que pegues**: la salida completa del bloque, incluidos los dos JSON de revenue. Con eso lleno la tabla de evidencia en `PLAN.md` y marco U0 como `done`.
+
+**Nota**: si el server no está corriendo, `npm run dev` primero. Si algo devuelve `ECONNREFUSED`, avísame y lo ajusto.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 15 - Evidencia de U0 registrada
+
+- **The prompt:**
+````
+Te paso los resultados, antes aclaro, para el punto 3 solo para la prueba modifique el default de limit 100 a 10, con esto se nota la diferencia entre no mandarlo y mandar -1. para el punto 5 yo lo revise en el navegador, salta la alerta en el dashboard, elimine el registro para no hacer reseed en este momento. la salida completa es:
+
+### 1. Cross-tenant read (IDOR)
+m_acme order id: 3fb4d317-d224-491f-981a-a03f5bb26629
+as m_acme   -> 200
+as m_bistro -> 200
+{"order":{"id":"3fb4d317-d224-491f-981a-a03f5bb26629","merchant_id":"m_acme","customer_email":"elena@example.com","total_amount":10346,"type":"refund","status":"completed","created_at":"2026-12-04T13:17:04.825Z"}}
+
+### 2. Refunds counted as revenue
+window: 2026-12-06T17:28:04.690Z .. 2026-12-06T19:28:04.727Z
+before: {"merchant_id":"m_acme","from":"2026-12-06T17:28:04.690Z","to":"2026-12-06T19:28:04.727Z","revenue_cents":0,"revenue":0}
+after : {"merchant_id":"m_acme","from":"2026-12-06T17:28:04.690Z","to":"2026-12-06T19:28:04.727Z","revenue_cents":1300,"revenue":13}
+
+### 3. limit is not validated
+limit=1    -> 1 orders
+limit=0    -> 0 orders
+limit=-1   -> 42 orders
+limit=abc  -> {"error":"internal_error"}
+
+### 4. Malformed JSON
+status: 500
+{"error":"internal_error"}
+
+### 5. Stored XSS
+payload status: 201
+
+### 6. Unknown API route
+HTTP/1.1 404 Not Found
+X-Powered-By: Express
+Content-Security-Policy: default-src 'none'
+X-Content-Type-Options: nosniff
+Content-Type: text/html; charset=utf-8
+Content-Length: 147
+````
+- **What the AI returned:**
+````
+Evidencia registrada. U0 pasa a `done`.
+
+**Primero, lo urgente**: `src/dal/orders-dal.ts:28` sigue con `?? 10`, el cambio que hiciste para la prueba. Está sin commitear y no debe llegar a otro commit: si se mezcla con U4, el límite real queda en 10 sin que nadie lo haya decidido. Dime si lo revierto yo o lo haces tú.
+
+**Lo que confirma la evidencia**
+
+| # | Observado | Lectura |
+|---|---|---|
+| 1 | `m_bistro` recibió `200` y la fila completa de `m_acme` | fuga confirmada; no filtra solo el id, filtra email, monto y tipo |
+| 2 | delta `+1300` para sale 1000 + refund 300 | el refund suma; el neto serían 700 |
+| 3 | `-1` → 42 (todas), `abc` → 500 | `-1` desactiva el límite; `NaN` llega hasta el driver |
+| 4 | `500 internal_error` | el error del parser se trata como fallo interno |
+| 5 | `201` + `alert()` real en el dashboard | XSS almacenado confirmado |
+| 6 | `404 text/html` | el contrato JSON se rompe fuera de las rutas |
+
+Detalle que vale anotar: la orden de #1 volvió con `created_at: "2026-12-04T13:17:04.825Z"`. U7 se comporta como se diseñó de punta a punta, incluso en el endpoint vulnerable.
+
+**Sobre tus dos ajustes de prueba**: el `limit` a 10 hay que revertirlo; la fila del XSS borrada está bien, la evidencia ya está en el transcript, que es donde importa.
+
+**Siguiente: U4 — tenancy.** La propongo antes que U1–U3 porque es el riesgo más alto y su gate se puede escribir hoy.
+
+Alcance:
+- `getById(merchantId, id)` con `WHERE merchant_id = ? AND id = ?` en el DAL.
+- `GET /api/orders/:id` devuelve `404 not_found` igual para "no existe" y "es de otro": no filtrar existencia.
+- `create()` usa `getById`, así que hay que pasarle el merchant.
+- **ADR-0008** — "Tenant scoping is a DAL invariant": toda query de órdenes filtra por `merchant_id` en el DAL, y lo ajeno es indistinguible de lo inexistente.
+
+Dos gates:
+1. **Matriz cross-tenant** en `test/tenancy.test.ts`: dos merchants, y se afirma que `listByMerchant`, `getById` y `sumAmountByMerchant` nunca devuelven ni suman filas ajenas.
+2. **Escaneo de fuente**: ninguna query del DAL selecciona de `orders` sin `merchant_id`. Cubre métodos futuros, cosa que la matriz no hace porque los enumera a mano.
+
+Lo que este gate **no** cubre todavía: el `404` a nivel HTTP. Necesita U1 (app factory). Lo asumo y lo digo ahora: el invariante vive en el DAL y ahí queda cubierto; la traducción a `404` se cubre en U1.
+
+Dime **"autorizo U4"** y, si quieres que yo revierta el `limit` a 100 dentro de la misma unidad, agrégalo: **"autorizo U4 y revierte el limit"**.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---

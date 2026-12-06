@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-06 (Iteration 13).
+- **Last updated:** 2026-12-06 (Iteration 15).
 
 ## How to read this file
 
@@ -23,9 +23,11 @@ truth for unit order, dependencies, and status.
 
 ## Current position
 
-- **Next unit:** U0 — reproducible baseline of the remaining issues.
-- **Awaiting commit:** U7 is implemented and verified, but not committed yet. U14 is
-  already committed (`7adb452`).
+- **Next unit:** U4 — tenancy / IDOR.
+- **Open local change:** `src/dal/orders-dal.ts:28` has `?? 10` from the U0 `limit` test.
+  Uncommitted. Must go back to `100` before it belongs to any other unit.
+- **Awaiting commit:** U7 is committed; only `PLAN.md`, `prompt_history.md` and the
+  leftover `limit` edit are dirty.
 - **Scope:** quality issues and documentation only. No feature from the `README.md`
   menu (A, B, C, or a fourth option) is part of this plan.
 
@@ -35,7 +37,7 @@ Listed in execution order, not in numeric order.
 
 | ID | Unit | Priority | Status | Depends on | ADR |
 |---|---|---|---|---|---|
-| U0 | Reproducible baseline of the remaining issues | core | pending | — | — |
+| U0 | Reproducible baseline of the remaining issues | core | done | — | — |
 | U1 | Extract `createApp()` from `server.ts` | core | pending | U0 | app factory |
 | U2 | Single SQLite connection; metrics through the DAL | core | pending | U1 | single connection |
 | U3 | Test harness: isolated DB, fixtures, HTTP client | core | pending | U1, U2 | — |
@@ -90,6 +92,23 @@ authorized does not reserve a number for later units.
   commit messages, and the mandatory final section of `prompt_history.md`. Those are
   human-written.
 
+## Baseline evidence (U0)
+
+Filled from the human's run against the current build, before any fix. This is the
+"before" that the decision log can cite.
+
+| # | Issue | Reproduction | Observed |
+|---|---|---|---|
+| 1 | Cross-tenant read | `GET /api/orders/:id` with another merchant's header | `200` for `m_bistro` reading `m_acme` order `3fb4d317…` (`elena@example.com`, 10346, refund). The full row leaks, not just the id. |
+| 2 | Refunds counted as revenue | sale 1000 + refund 300 in the same window | `revenue_cents` went from `0` to `1300`. Net would be `700`. |
+| 3 | `limit` unvalidated | `limit=0`, `limit=-1`, `limit=abc` (default temporarily at 10) | `1`→1, `0`→0, `-1`→42 (all rows), `abc`→`500 internal_error`. Negative disables the cap; `NaN` reaches the driver. |
+| 4 | Malformed JSON | `POST` with an invalid body | `500 {"error":"internal_error"}` instead of `400`. |
+| 5 | Stored XSS | `customer_email` containing HTML | `201`, and `alert()` fires in the dashboard. The row was deleted by the human afterwards. |
+| 6 | Non-JSON 404 | `GET /api/nope` | `404` with `Content-Type: text/html`, Express default page. |
+
+Incidental: the cross-tenant response returned `created_at: "2026-12-04T13:17:04.825Z"`, so the
+ADR-0007 boundary contract holds end to end, including on the vulnerable endpoint.
+
 ## Verification log
 
 Recorded when the human runs the checks. A unit only becomes `done` with an entry here.
@@ -129,3 +148,8 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
   resolved. U0 rescoped: the pre-change baseline for timestamps no longer exists, so U0 now
   reproduces the remaining issues (tenancy, refunds, `limit`, XSS, error contract) against
   the current build.
+- **2026-12-06 (Iteration 14):** U0 authorized. Reproduction block handed to the human;
+  no code changed. Baseline evidence table added, all rows pending.
+- **2026-12-06 (Iteration 15):** U0 evidence recorded, U0 `done`. All six issues reproduce
+  as predicted. Flagged: `src/dal/orders-dal.ts:28` still has the temporary `?? 10`
+  default; it must be reverted before it leaks into another unit.
