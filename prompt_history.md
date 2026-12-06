@@ -1563,3 +1563,141 @@ Dime **"autorizo U4"** y, si quieres que yo revierta el `limit` a 100 dentro de 
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 16 - Implementación de U4: tenancy en el DAL
+
+- **The prompt:**
+````
+el cambio de src/dal/orders-dal.ts:28 ya lo reverti manual yo. autorizo U4
+````
+- **What the AI returned:**
+````
+Hecho. Verifiqué el revert: `src/dal/orders-dal.ts:28` está en `?? 100`. U4 implementada.
+
+**ADR-0008** — `adr/0008-tenant-scoping.md`, con una parte que conviene que revises: la regla es "toda query de órdenes filtra por `merchant_id` en el DAL", y se sostiene con dos gates, no con convención.
+
+**Código**
+
+| Archivo | Cambio |
+|---|---|
+| `src/dal/orders-dal.ts` | `getById(merchantId, id)` con `WHERE merchant_id = ? AND id = ?`; `create()` le pasa el merchant |
+| `src/routes/orders.ts` | `GET /:id` responde `404` igual para ajeno e inexistente |
+| `test/orders.test.ts` | Llamadas actualizadas a la nueva firma |
+| `test/tenancy.test.ts` | Nuevo: 4 tests |
+
+**Los dos gates**
+1. **Matriz conductual**: `listByMerchant`, `getById` y `sumAmountByMerchant` contra dos merchants. El de `sum` es el que más me importa: un filtro faltante en un agregado no se nota mirando una lista.
+2. **Escaneo de fuente**: lee `src/dal/orders-dal.ts`, extrae cada literal SQL que contiene `FROM orders` y falla si alguno no tiene `merchant_id = ?`. Eso sí cubre métodos futuros.
+
+**Límite explícito del gate**: es un heurístico sobre literales. SQL construido por fragmentos se le escapa. Está escrito en el ADR para que nadie lo lea como una garantía.
+
+**Lo que no cubre**: el `404` HTTP. `test/tenancy.test.ts` prueba el DAL, no la ruta. Esa parte se cierra en U1 con `createApp()`. Lo digo ahora para que no se lea como cobertura completa.
+
+**Docs**: `docs/api.md` ya no tiene el "known issue" de tenancy; `docs/architecture.md` gana una sección "Tenancy" y pierde el open item.
+
+**Comandos para ti**
+
+```sh
+npm run build
+npm test
+```
+
+Esperado: 16 tests en 4 archivos (5 de orders, 3 de time, 4 de schema, 4 de tenancy).
+
+Prueba de regresión, con el server arriba:
+
+```bash
+A='X-Merchant-Id: m_acme'; B='X-Merchant-Id: m_bistro'
+ID=$(curl -s -H "$A" 'http://localhost:3000/api/orders?limit=1' | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(r.orders[0].id)')
+printf 'm_acme  -> '; curl -s -o /dev/null -w '%{http_code}\n' -H "$A" "http://localhost:3000/api/orders/$ID"
+printf 'm_bistro-> '; curl -s -o /dev/null -w '%{http_code}\n' -H "$B" "http://localhost:3000/api/orders/$ID"
+```
+
+Ahora debe dar `200` y `404`. Ese segundo `404` es la prueba de que el agujero se cerró.
+
+**Pendiente**: `npm run seed` no hace falta; es un cambio de query, no de esquema.
+
+**Plan**: U4 en `awaiting verification`. Cuando pegues la salida, la marco `done` y seguimos con U1.
+
+**Límite de commit sugerido**: `adr/0008-tenant-scoping.md`, `src/dal/orders-dal.ts`, `src/routes/orders.ts`, `test/orders.test.ts`, `test/tenancy.test.ts`, `docs/api.md`, `docs/architecture.md`. `PLAN.md` y `prompt_history.md` aparte o junto, tú decides.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 17 - Verificación HTTP de tenancy
+
+- **The prompt:**
+````
+correcto ahora devuelve correctamente
+m_acme  -> 200
+m_bistro-> 404
+````
+- **What the AI returned:**
+````
+Registrado: `200` / `404`. Es el comportamiento correcto y cierra la fuga a nivel HTTP.
+
+Pero me falta la otra mitad: no pegaste `npm run build` ni `npm test`. No los doy por pasados, y el motivo es concreto: `tsx` no type-checkea, así que el servidor corriendo no prueba que `tsc` compile; y los tests nuevos solo existen bajo `npm test`. Si ya los corriste, pégame aunque sea la última línea de cada uno.
+
+Mientras tanto, la evidencia del curl queda registrada y U4 sigue en `awaiting verification`.
+
+**Por qué insisto**: si `test/tenancy.test.ts` no compila, el gate no existe y U4 queda a medias con apariencia de completa. Esa es justo la diferencia que el `signoff.md` debería poder mostrar.
+
+**Siguiente: U1**, cuando cierres U4. No la abro todavía porque el flujo es una unidad a la vez.
+
+Alcance previsto, para que lo vayas pensando:
+- `src/app.ts` con `createApp()`: `express.json()`, estáticos, routers y el handler de errores.
+- `src/server.ts` reducido a `initSchema()`, `seedIfEmpty()` y `createApp().listen(PORT)`.
+- Cero cambio de comportamiento, cero dependencias nuevas.
+- Gate: test HTTP con `app.listen(0)` y `fetch` nativo que cubre el `404` cross-tenant y que `/api/health` no exige header. Eso cierra lo que U4 dejó abierto.
+- ADR-0009: "HTTP app factory for route-level tests".
+
+Pégame la salida de build y test y marco U4 `done`.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 18 - U4 cerrada y reordenamiento a U2
+
+- **The prompt:**
+````
+npm run build correcto 
+npm run test correcto con 16 test en ok
+````
+- **What the AI returned:**
+````
+U4 `done`. Build y 16/16 registrados.
+
+**Commit sugerido para U4** (aún sin commitear): `adr/0008-tenant-scoping.md`, `src/dal/orders-dal.ts`, `src/routes/orders.ts`, `test/orders.test.ts`, `test/tenancy.test.ts`, `docs/api.md`, `docs/architecture.md`. `PLAN.md` y `prompt_history.md` tú decides.
+
+## Propuesta de orden: U2 antes que U1
+
+El plan decía U1 → U2 → U3. Lo cambio por un motivo concreto:
+
+`src/routes/metrics.ts:4-5` abre su propia conexión al importar el módulo. En cuanto escriba el test HTTP de U1, `createApp()` va a importar ese router, y con `DB_PATH=:memory:` cada conexión es una base distinta y vacía. El test de `/api/metrics/*` fallaría por diseño, no por el código. También podría fallar el arranque del test si `readonly` con `:memory:` no se comporta.
+
+U2 elimina esa conexión. Después U1 escribe su gate sin esa trampa.
+
+**Alcance de U2**
+- Borrar `metricsDb` (`src/routes/metrics.ts:4-5`).
+- Mover las 4 queries a `ordersDal` con el mismo SQL, sin tocar la forma de la respuesta.
+- `src/routes/metrics.ts` queda en parseo de `limit` + llamada al DAL.
+- Gate: `test/metrics.test.ts` con dos merchants; `summary` y `top-customers` nunca cuentan filas ajenas. El escaneo de U4 cubre estas queries automáticamente porque quedan en `orders-dal.ts`.
+- ADR-0009: "One connection, one DAL" — extiende la regla de tenancy a "nada abre SQLite fuera de `db.ts`".
+
+**Riesgo**: bajo en comportamiento (mismo SQL), medio en el gate. El riesgo real es que las queries actuales tengan un defecto que hoy no se ve; al moverlas, el test lo va a exponer. Eso es bueno, pero puede convertir U2 en dos unidades si aparece algo. No lo oculto: si sale, lo separo.
+
+**Fuera de alcance en U2**: el bug de refunds en `avg_order_value_cents` y `total_spent`. Se mueve el SQL tal cual y se corrige en U5. Si lo arreglo aquí, el diff mezcla dos decisiones.
+
+Dime **"autorizo U2"**.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---

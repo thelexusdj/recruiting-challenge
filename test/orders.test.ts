@@ -54,7 +54,7 @@ test('orders DAL: getById returns the order', () => {
     1759771234567,
   );
 
-  assert.equal(ordersDal.getById('o2')?.total_amount, 1200);
+  assert.equal(ordersDal.getById('m_test_get', 'o2')?.total_amount, 1200);
 });
 
 test('orders DAL: created_at keeps millisecond precision', () => {
@@ -72,7 +72,7 @@ test('orders DAL: created_at keeps millisecond precision', () => {
   );
 
   // A second-precision column would truncate this to 1759771234000.
-  assert.equal(ordersDal.getById('o_ms')?.created_at, 1759771234567);
+  assert.equal(ordersDal.getById('m_precision', 'o_ms')?.created_at, 1759771234567);
 });
 
 test('orders DAL: date range is half-open, to is excluded', () => {

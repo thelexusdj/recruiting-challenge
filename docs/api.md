@@ -44,9 +44,8 @@ Returns `{ orders: Order[] }`, newest first.
 
 ## `GET /api/orders/:id`
 
-Returns `{ order: Order }` or `404 { error: "not_found" }`.
-
-Known issue: this endpoint does not filter by merchant yet (see `PLAN.md`, U4).
+Returns `{ order: Order }`. An order that belongs to another merchant is indistinguishable
+from a missing one: both return `404 { error: "not_found" }`.
 
 ## `POST /api/orders`
 

@@ -47,7 +47,9 @@ ordersRouter.get('/', (req, res) => {
 });
 
 ordersRouter.get('/:id', (req, res) => {
-  const order = ordersDal.getById(req.params.id);
+  // A foreign order and a missing order are the same response on purpose: distinguishing
+  // them would confirm that an id exists in another merchant's account (ADR-0008).
+  const order = ordersDal.getById(req.merchantId!, req.params.id);
   if (!order) {
     res.status(404).json({ error: 'not_found' });
     return;

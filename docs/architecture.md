@@ -38,6 +38,16 @@ Two tables: `merchants`, `orders`. See `db.ts` for the canonical DDL.
 `orders.type` is one of `'sale' | 'refund'`. A refund row records that a sale was
 reversed; it does not by itself reverse the sale row.
 
+## Tenancy
+
+Every order query filters by `merchant_id` inside `ordersDal`; routes never build that
+filter themselves. A foreign row and a missing row produce the same `404`, so a caller
+cannot use the endpoint to discover whether an id exists in another account. See
+`adr/0008-tenant-scoping.md`.
+
+The rule is enforced by two tests: a behavioral matrix over the read functions and a
+source scan that fails when a query reads `orders` without `merchant_id`.
+
 ## Timestamps
 
 Every timestamp is `INTEGER`: Unix epoch milliseconds, UTC. Application code writes
@@ -60,5 +70,4 @@ refused database must be deleted and reseeded.
 - `metrics.ts` bypasses the DAL and opens a second connection; with `DB_PATH=:memory:`
   that is a different database.
 - No migration path between schema versions; only reseed.
-- `ordersDal.getById` does not filter by merchant.
 - No request logging or rate limiting.

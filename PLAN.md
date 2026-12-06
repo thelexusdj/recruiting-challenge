@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-06 (Iteration 15).
+- **Last updated:** 2026-12-06 (Iteration 18).
 
 ## How to read this file
 
@@ -23,11 +23,11 @@ truth for unit order, dependencies, and status.
 
 ## Current position
 
-- **Next unit:** U4 — tenancy / IDOR.
-- **Open local change:** `src/dal/orders-dal.ts:28` has `?? 10` from the U0 `limit` test.
-  Uncommitted. Must go back to `100` before it belongs to any other unit.
-- **Awaiting commit:** U7 is committed; only `PLAN.md`, `prompt_history.md` and the
-  leftover `limit` edit are dirty.
+- **Next unit:** U2 — single SQLite connection; metrics through the DAL. Recommended ahead
+  of U1: `src/routes/metrics.ts:4-5` opens a second connection that any HTTP test would
+  import. Then U1, then U3.
+- **Awaiting commit:** U4 is verified but not committed. U7 and the evidence note are in
+  `43ed7c5` and `9a73491`.
 - **Scope:** quality issues and documentation only. No feature from the `README.md`
   menu (A, B, C, or a fourth option) is part of this plan.
 
@@ -39,9 +39,9 @@ Listed in execution order, not in numeric order.
 |---|---|---|---|---|---|
 | U0 | Reproducible baseline of the remaining issues | core | done | — | — |
 | U1 | Extract `createApp()` from `server.ts` | core | pending | U0 | app factory |
-| U2 | Single SQLite connection; metrics through the DAL | core | pending | U1 | single connection |
+| U2 | Single SQLite connection; metrics through the DAL | core | pending | — | 0009 single connection |
 | U3 | Test harness: isolated DB, fixtures, HTTP client | core | pending | U1, U2 | — |
-| U4 | Tenancy / IDOR in `GET /api/orders/:id` | core | pending | U3 | — |
+| U4 | Tenancy / IDOR in `GET /api/orders/:id` | core | done | U3 | 0008 tenant scoping |
 | U7 | Decision D3: `created_at` storage format | core | done | U3 | 0006 timestamp storage, 0007 date range |
 | U6 | Decision D2: date-range contract + dashboard window | core | pending | U3, U7 | date range |
 | U5 | Decision D1: refund semantics in revenue and metrics | core | pending | U3 | refund semantics |
@@ -78,6 +78,7 @@ Each decision closes inside its unit and is recorded in an ADR before implementa
 | 0005 | Maintain a living plan in `PLAN.md` | accepted |
 | 0006 | Store timestamps as Unix epoch milliseconds in UTC | accepted |
 | 0007 | Speak ISO 8601 UTC at the HTTP boundary | accepted |
+| 0008 | Tenant scoping is a DAL invariant | accepted |
 
 ADR numbers are assigned when the file is created, so a proposal that is not yet
 authorized does not reserve a number for later units.
@@ -117,6 +118,7 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
 |---|---|---|
 | 2026-12-06 | U14 | `npm run build` passes with `@types/express` 4.17.25, installed from the regenerated lock (`better-sqlite3` 11.10.0, `express` 4.22.3). |
 | 2026-12-06 | U7 | `npm test` passes 12/12 across three files. Dashboard renders in the browser with readable dates; changing the OS timezone changes the displayed dates, so rendering follows the client zone. `curl` returns `400` for a date-only range and `200` with normalized bounds for canonical ISO. The boot-time schema refusal was not exercised because the database was deleted before starting. |
+| 2026-12-06 | U4 | `GET /api/orders/:id` returns `200` for the owning merchant and `404` for another merchant. `npm run build` passes and `npm test` passes 16/16 across four files. |
 
 ## Change log
 
@@ -153,3 +155,14 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
 - **2026-12-06 (Iteration 15):** U0 evidence recorded, U0 `done`. All six issues reproduce
   as predicted. Flagged: `src/dal/orders-dal.ts:28` still has the temporary `?? 10`
   default; it must be reverted before it leaks into another unit.
+- **2026-12-06 (Iteration 16):** the human reverted the `limit` default to `100` and
+  authorized U4. `adr/0008` accepted. `getById` now takes `merchantId`; the route returns
+  `404` for foreign rows; two gates added (`test/tenancy.test.ts`: behavioral matrix plus
+  a source scan). U4 awaits human verification.
+- **2026-12-06 (Iteration 17):** the cross-tenant regression check passed at the HTTP level
+  (`200` owner, `404` other merchant). `npm run build` and `npm test` were not reported, so
+  U4 stays `awaiting verification` until those two outputs exist. U1 is the next unit and
+  will not open before U4 closes.
+- **2026-12-06 (Iteration 18):** U4 `done` — build passes, `npm test` 16/16 across four
+  files. Order adjusted: U2 moves ahead of U1, because the metrics router opens a second
+  SQLite connection that an HTTP test would import.
