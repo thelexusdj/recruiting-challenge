@@ -2277,3 +2277,101 @@ Dime **"autorizo U1"**.
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 28 - Implementación de U1: app factory
+
+- **The prompt:**
+````
+autorizo U1
+````
+- **What the AI returned:**
+````
+U1 implementada.
+
+**Cambios**
+
+| Archivo | Cambio |
+|---|---|
+| `src/app.ts` | nuevo: `createApp()`, orden de middleware, handler de errores |
+| `src/server.ts` | bootstrap de 10 líneas; solo aquí se llama `listen` y se lee `PORT` |
+| `test/http.test.ts` | nuevo, 5 tests HTTP |
+| `adr/0012-app-factory.md` | nuevo |
+| `docs/architecture.md` | módulos y flujo de datos |
+
+**El gate ahora prueba lo que antes solo probaba un `curl` tuyo**:
+- `/api/health` sin header → `200`
+- `/api/orders` sin header → `401 missing_merchant_id`
+- `X-Merchant-Id: m_ghost` → `401 unknown_merchant`
+- dueño lee su orden → `200` con `created_at` en ISO canónico
+- otro merchant → `404 not_found`, no `403`
+
+**Detalle de implementación** que importa: los tests cierran el server con `closeAllConnections()` + `close()` en un `after`. Sin eso, `fetch` deja sockets keep-alive y el runner no termina.
+
+**Riesgo que dejo anotado en el ADR**: el handler de errores tiene que conservar los cuatro parámetros. Con tres, Express lo trata como handler normal y deja de capturar errores, en silencio.
+
+**Tests esperados**: 32 en 8 archivos (27 + 5 de http).
+
+**Comandos**
+
+```sh
+npm run build
+npm test
+```
+
+Y la comprobación de que el bootstrap sigue vivo:
+
+```sh
+npm run dev
+curl -s http://localhost:3000/api/health
+```
+
+**Límite de commit**: `adr/0012-app-factory.md`, `src/app.ts`, `src/server.ts`, `test/http.test.ts`, `docs/architecture.md`.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 29 - U1 verificada y U5 propuesta con la decisión D1
+
+- **The prompt:**
+````
+realice pruebas, el build correcto, 32 test ejecutados todos ok, corri el server se ve bien, realice pruebas manuales y abri el dashboard todo correcto. el endpoint de health de igual manera funciona correctamente.
+````
+- **What the AI returned:**
+````
+U1 `done`. Build limpio, 32/32, server arrancado, dashboard y health verificados a mano.
+
+**Commit sugerido**: `adr/0012-app-factory.md`, `src/app.ts`, `src/server.ts`, `test/http.test.ts`, `docs/architecture.md`.
+
+**Dos ajustes al plan**
+
+- **U6 queda absorbida por U7.** El contrato de rango (half-open, ISO canónico, 400 en rango a medias) y la ventana del dashboard ya están implementados y probados. No queda alcance propio, la marco `done` con ADR-0007.
+- **U12 ya está a medias sin haberse abierto**: los escaneos de tenancy y de conexión única existen. Le falta solo el escaneo de `innerHTML`, que depende de U11.
+
+**Siguiente: U5 — refunds.** Es el único issue del baseline que sigue vivo y el único que cambia números que el usuario ve.
+
+Necesito tu decisión (D1) antes de escribir:
+
+| Opción | `revenue` | `avg_order_value_cents` | `top-customers.total_spent` |
+|---|---|---|---|
+| **A. Bruto** | solo `sale` | solo `sale` | solo `sale` |
+| **B. Neto** (recomendada) | `sale − refund` | solo `sale` | `sale − refund` por email |
+| C. Neto total | `sale − refund` | `sale − refund` | `sale − refund` por email |
+
+Matices que importan:
+
+- **B vs C**: el ticket promedio (`avg`) normalmente se calcula sobre ventas; meter refunds en el denominador da un número que no corresponde a ninguna orden real.
+- **Con B, `revenue` puede salir negativo** si en la ventana hay más refunds que ventas. Es correcto contablemente y hay que decidir si se acepta o se recorta a cero. Yo lo dejaría negativo y lo documentaría.
+- **Límite del modelo**: no hay vínculo entre un refund y su venta (`docs/architecture.md`). El neto se calcula por merchant + email + fecha, no por par venta/refund. Es una aproximación y va escrita en el ADR.
+
+Gate propuesto: dataset dorado con montos exactos, más dos propiedades: "un refund nunca aumenta el ingreso" y "neto = bruto − refunds" sobre datos aleatorios acotados.
+
+Dime **"autorizo U5 opción B"** (o A / C) y lo implemento.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---

@@ -4,8 +4,10 @@
 
 ## Modules
 
-- **`server.ts`** — Express bootstrapper. Calls `initSchema()`, seeds an empty database,
-  and starts listening.
+- **`server.ts`** — runtime bootstrap. Calls `initSchema()`, seeds an empty database, reads
+  `PORT` and starts listening. It is the only file that calls `listen`.
+- **`app.ts`** — `createApp()` returns the configured Express app without listening, so the
+  route layer can be tested in process. Middleware order lives here (ADR-0012).
 - **`db.ts`** — SQLite connection, schema, and the schema-version guard. Single shared
   `db` instance; nothing else opens a connection.
 - **`auth.ts`** — request identity. Reads `X-Merchant-Id`, rejects unknown merchants, and
@@ -25,7 +27,8 @@
 
 ```
 HTTP request
-  → auth middleware (X-Merchant-Id)
+  → app.ts (middleware chain)
+  → auth middleware (X-Merchant-Id → TenantContext)
   → route (parse and validate the edge)
   → ordersDal (SQL, tenant filter)
   → db.ts (single connection)

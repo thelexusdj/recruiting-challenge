@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-06 (Iteration 27).
+- **Last updated:** 2026-12-06 (Iteration 29).
 
 ## How to read this file
 
@@ -23,9 +23,10 @@ truth for unit order, dependencies, and status.
 
 ## Current position
 
-- **Next unit:** U1 — extract `createApp()` from `server.ts`. Awaiting authorization.
-- **Then:** U3 (test harness), then the correctness units (U5 refunds, U6 dates, U9
-  validation, U10 errors).
+- **Next unit:** U5 — refund semantics. Awaiting the human's decision on D1 and then
+  authorization.
+- **Then:** U9 (validation), U10 (error contract), U11 (XSS), U12 (remaining scan), U15
+  (docs consolidation), U16 (close-out).
 - **Awaiting commit:** U4 is verified but not committed. U7 and the evidence note are in
   `43ed7c5` and `9a73491`.
 - **Scope:** quality issues and documentation only. No feature from the `README.md`
@@ -38,13 +39,13 @@ Listed in execution order, not in numeric order.
 | ID | Unit | Priority | Status | Depends on | ADR |
 |---|---|---|---|---|---|
 | U0 | Reproducible baseline of the remaining issues | core | done | — | — |
-| U1 | Extract `createApp()` from `server.ts` | core | pending | U0 | app factory |
+| U1 | Extract `createApp()` from `server.ts` | core | done | U0 | 0012 app factory |
 | U2 | Single SQLite connection; metrics through the DAL | core | done | — | 0011 single connection |
 | U3 | Test harness: isolated DB, fixtures, HTTP client | core | pending | U1, U2 | — |
 | U4 | Tenancy / IDOR in `GET /api/orders/:id` | core | done | U3 | 0008 tenant scoping |
 | U4b | Tenant contract: brand the merchant id, scan all of `src/`, drop the `!` assertions | core | done | U4 | 0009 tenant contract, 0010 auth validation |
 | U7 | Decision D3: `created_at` storage format | core | done | U3 | 0006 timestamp storage, 0007 date range |
-| U6 | Decision D2: date-range contract + dashboard window | core | pending | U3, U7 | date range |
+| U6 | Decision D2: date-range contract + dashboard window | core | done | U3, U7 | 0007 date range |
 | U5 | Decision D1: refund semantics in revenue and metrics | core | pending | U3 | refund semantics |
 | U9 | Input validation at the edge | core | pending | U3 | — |
 | U10 | JSON error contract | core | pending | U1 | — |
@@ -82,6 +83,7 @@ Each decision closes inside its unit and is recorded in an ADR before implementa
 | 0009 | Make tenant scoping a compiler and repository contract | accepted |
 | 0010 | Reject unknown merchants at the identity layer | accepted |
 | 0011 | One connection, one DAL | accepted |
+| 0012 | Build the Express app apart from its listener | accepted |
 
 ADR numbers are assigned when the file is created, so a proposal that is not yet
 authorized does not reserve a number for later units.
@@ -124,6 +126,7 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
 | 2026-12-06 | U4 | `GET /api/orders/:id` returns `200` for the owning merchant and `404` for another merchant. `npm run build` passes and `npm test` passes 16/16 across four files. |
 | 2026-12-06 | U4b | `npm run build` is clean after the `req.params` narrowing and `npm test` passes 21/21 across five files. |
 | 2026-12-06 | U2 | `diff` of `/api/metrics/summary` and `/api/metrics/top-customers` shows no difference. The "before" capture was taken with the change reverted and then restored, so the comparison is against unmodified code, not a vacuous self-comparison. `npm run build` clean; `npm test` 27/27 across seven files. |
+| 2026-12-06 | U1 | `npm run build` clean; `npm test` 32/32 across eight files. Server started, dashboard exercised manually, `/api/health` answers. |
 
 ## Change log
 
@@ -197,3 +200,9 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
   recorded in the transcript. U1 proposed next.
 - **2026-12-06 (Iteration 27):** the human confirmed the U2 parity capture was taken with
   the change reverted and then restored, so the evidence stands. Verification log updated.
+- **2026-12-06 (Iteration 28):** U1 implemented. `adr/0012` accepted. New `src/app.ts` with
+  `createApp()`; `src/server.ts` reduced to bootstrap. New `test/http.test.ts` (5 tests)
+  covering 200/401/401/404 against the real middleware chain. U1 awaits verification.
+- **2026-12-06 (Iteration 29):** U1 `done` (build clean, 32/32, server and dashboard checked
+  by hand). U6 marked `done`: its scope was delivered by U7. U5 proposed next and blocked on
+  the D1 decision (gross vs net revenue).
