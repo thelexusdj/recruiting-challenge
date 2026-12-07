@@ -8,9 +8,10 @@ export const revenueRouter = Router();
 /**
  * GET /api/revenue?from=<ISO>&to=<ISO>
  *
- * Returns total revenue for the authenticated merchant in the closed range
- * `[from, to]`. Bounds are canonical ISO 8601 UTC; responses echo the normalized
- * bounds that were applied (ADR-0007, superseded by ADR-0013 for the range shape).
+ * Returns net revenue for the authenticated merchant in the closed range `[from, to]`:
+ * sales minus refunds. It can be negative when refunds outweigh sales in the window
+ * (ADR-0014). Bounds are canonical ISO 8601 UTC; responses echo the normalized bounds
+ * that were applied.
  */
 revenueRouter.get(
   '/',
@@ -34,13 +35,15 @@ revenueRouter.get(
       return;
     }
 
-    const total = ordersDal.sumAmountByMerchant(tenant.merchantId, from, to);
+    const revenueCents = ordersDal.sumAmountByMerchant(tenant.merchantId, from, to);
     res.json({
       merchant_id: tenant.merchantId,
       from: toIsoUtc(from),
       to: toIsoUtc(to),
-      revenue_cents: total,
-      revenue: total / 100,
+      revenue_cents: revenueCents,
+      // Deprecated compatibility field: major units, may be fractional. Prefer
+      // `revenue_cents`. Kept on purpose, see ADR-0015.
+      revenue: revenueCents / 100,
     });
   }),
 );

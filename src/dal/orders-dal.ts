@@ -83,13 +83,16 @@ export const ordersDal = {
   },
 
   /**
-   * Sum total_amount over a closed range `[from, to]` for a merchant.
-   * Bounds are epoch milliseconds, UTC and both are inclusive (ADR-0013).
+   * Net revenue over a closed range `[from, to]` for a merchant: sales minus refunds.
+   *
+   * A refund row stores a positive amount and `type = 'refund'`, so it is subtracted here.
+   * The result can be negative when a window contains more refunds than sales (ADR-0014).
    */
   sumAmountByMerchant(merchantId: MerchantId, from: number, to: number): number {
     const row = readConnection()
       .prepare(
-        `SELECT COALESCE(SUM(total_amount), 0) AS total
+        `SELECT COALESCE(SUM(CASE WHEN type = 'refund' THEN -total_amount ELSE total_amount END), 0)
+           AS total
          FROM orders
          WHERE merchant_id = ? AND created_at >= ? AND created_at <= ?`,
       )
@@ -100,44 +103,56 @@ export const ordersDal = {
   /**
    * Dashboard aggregates for one merchant.
    *
-   * The average is rounded here because "integer cents" is the contract of the number,
-   * not of the HTTP layer. Whether refunds should reduce these aggregates is open
-   * (ADR-level decision pending, tracked as U5).
+   * Everything here counts sales only: a refund is not an order, so it must not inflate the
+   * order count, the customer count or the average ticket (ADR-0014). The average is rounded
+   * here because "integer cents" is the contract of the number, not of the HTTP layer.
+   *
+   * One statement, one snapshot: three separate queries could disagree under concurrent
+   * writes.
    */
   summaryByMerchant(merchantId: MerchantId): {
     total_orders: number;
     unique_customers: number;
     avg_order_value_cents: number;
   } {
-    const conn = readConnection();
-
-    const totalOrdersRow = conn
-      .prepare(`SELECT COUNT(*) AS n FROM orders WHERE merchant_id = ?`)
-      .get(merchantId) as { n: number };
-
-    const totalCustomersRow = conn
-      .prepare(`SELECT COUNT(DISTINCT customer_email) AS n FROM orders WHERE merchant_id = ?`)
-      .get(merchantId) as { n: number };
-
-    const avgOrderRow = conn
-      .prepare(`SELECT COALESCE(AVG(total_amount), 0) AS avg FROM orders WHERE merchant_id = ?`)
-      .get(merchantId) as { avg: number };
+    const row = readConnection()
+      .prepare(
+        `SELECT
+           COUNT(CASE WHEN type = 'sale' THEN 1 END) AS total_orders,
+           COUNT(DISTINCT CASE WHEN type = 'sale' THEN customer_email END) AS unique_customers,
+           COALESCE(AVG(CASE WHEN type = 'sale' THEN total_amount END), 0) AS avg_amount
+         FROM orders
+         WHERE merchant_id = ?`,
+      )
+      .get(merchantId) as {
+      total_orders: number;
+      unique_customers: number;
+      avg_amount: number;
+    };
 
     return {
-      total_orders: totalOrdersRow.n,
-      unique_customers: totalCustomersRow.n,
-      avg_order_value_cents: Math.round(avgOrderRow.avg),
+      total_orders: row.total_orders,
+      unique_customers: row.unique_customers,
+      avg_order_value_cents: Math.round(row.avg_amount),
     };
   },
 
-  /** Customers ranked by total spend, highest first. */
+  /**
+   * Customers ranked by net spend, highest first.
+   *
+   * `total_spent` is sales minus refunds for the same email, so a customer with only refunds
+   * appears with a negative total and `order_count` 0 (ADR-0014).
+   */
   topCustomersByMerchant(
     merchantId: MerchantId,
     limit: number,
   ): Array<{ customer_email: string; order_count: number; total_spent: number }> {
     return readConnection()
       .prepare(
-        `SELECT customer_email, COUNT(*) AS order_count, SUM(total_amount) AS total_spent
+        `SELECT customer_email,
+                COUNT(CASE WHEN type = 'sale' THEN 1 END) AS order_count,
+                COALESCE(SUM(CASE WHEN type = 'refund' THEN -total_amount ELSE total_amount END), 0)
+                  AS total_spent
          FROM orders
          WHERE merchant_id = ?
          GROUP BY customer_email

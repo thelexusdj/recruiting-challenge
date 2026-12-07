@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-06 (Iteration 32).
+- **Last updated:** 2026-12-07 (Iteration 35).
 
 ## How to read this file
 
@@ -23,11 +23,10 @@ truth for unit order, dependencies, and status.
 
 ## Current position
 
-- **Next unit:** U5 — refund semantics. Blocked on the D1 decision (gross vs net) and on
-  two follow-ups: whether net revenue may go negative, and whether `order_count` counts
-  sales only.
-- **Then:** U9 (validation), U10 (error contract), U11 (XSS), U12 (remaining scan), U15
-  (docs consolidation), U16 (close-out).
+- **Next unit:** U9 — input validation at the edge. Plan handed over; awaiting
+  authorization.
+- **Then:** U10 (error contract), U11 (XSS), U12 (remaining scan), U15 (docs
+  consolidation), U16 (close-out). Optional: U3 (harness), U13 (constraints).
 - **Awaiting commit:** U4 is verified but not committed. U7 and the evidence note are in
   `43ed7c5` and `9a73491`.
 - **Scope:** quality issues and documentation only. No feature from the `README.md`
@@ -47,7 +46,7 @@ Listed in execution order, not in numeric order.
 | U4b | Tenant contract: brand the merchant id, scan all of `src/`, drop the `!` assertions | core | done | U4 | 0009 tenant contract, 0010 auth validation |
 | U7 | Decision D3: `created_at` storage format | core | done | U3 | 0006 timestamp storage, 0007 date range |
 | U6 | Decision D2: closed date ranges + dashboard window | core | done | U3, U7 | 0013 closed ranges (supersedes 0007) |
-| U5 | Decision D1: refund semantics in revenue and metrics | core | pending | U3 | refund semantics |
+| U5 | Decision D1: refund semantics in revenue and metrics | core | done | U3 | 0014 refund semantics |
 | U9 | Input validation at the edge | core | pending | U3 | — |
 | U10 | JSON error contract | core | pending | U1 | — |
 | U11 | XSS in `public/app.js` | core | pending | — | — |
@@ -63,7 +62,7 @@ Each decision closes inside its unit and is recorded in an ADR before implementa
 
 | ID | Decision | Needed by | Status |
 |---|---|---|---|
-| D1 | Is revenue gross sales, or sales minus refunds? Does a refund subtract its amount? | U5 | open |
+| D1 | Is revenue gross sales, or sales minus refunds? Does a refund subtract its amount? | U5 | resolved: net revenue, may be negative; metrics sales-only; ADR-0014 |
 | D2 | Is the range `[from, to)` or `[from, to]`? Who normalizes `to`? | U6 | resolved: closed `[from, to]`; ADR-0013 supersedes ADR-0007 |
 | D3 | `CURRENT_TIMESTAMP` (`YYYY-MM-DD HH:MM:SS`) vs `toISOString()` (`...T...Z`): unify to UTC ISO? What happens to existing rows? | U7 | resolved: INTEGER epoch ms, UTC, reseed required; ADR-0006 |
 | D4 | Keep the `X-Merchant-Id` placeholder as-is, or validate that the merchant exists? | U4b | resolved: unknown merchants rejected at the identity layer; tokens out of scope; ADR-0010 |
@@ -86,6 +85,8 @@ Each decision closes inside its unit and is recorded in an ADR before implementa
 | 0011 | One connection, one DAL | accepted |
 | 0012 | Build the Express app apart from its listener | accepted |
 | 0013 | Closed date ranges | accepted |
+| 0014 | Net revenue and sales-only metrics | accepted, amended by 0015 |
+| 0015 | Keep the legacy float `revenue` field | accepted |
 
 ADR numbers are assigned when the file is created, so a proposal that is not yet
 authorized does not reserve a number for later units.
@@ -130,6 +131,7 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
 | 2026-12-06 | U2 | `diff` of `/api/metrics/summary` and `/api/metrics/top-customers` shows no difference. The "before" capture was taken with the change reverted and then restored, so the comparison is against unmodified code, not a vacuous self-comparison. `npm run build` clean; `npm test` 27/27 across seven files. |
 | 2026-12-06 | U1 | `npm run build` clean; `npm test` 32/32 across eight files. Server started, dashboard exercised manually, `/api/health` answers. |
 | 2026-12-06 | U6 | `npm run build` clean; `npm test` 33/33 across eight files. Manual `curl`: equal `from`/`to` returns the orders of that instant, a reversed range returns `400`. Closed by the human's explicit instruction. |
+| 2026-12-07 | U5 | `npm run build` clean; `npm test` 38/38 across nine files. The dashboard was compared with a stale tab against the new code, and the revenue difference is visible. `/api/revenue` returns both `revenue_cents` and the deprecated `revenue`. |
 
 ## Change log
 
@@ -219,3 +221,12 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
 - **2026-12-06 (Iteration 32):** U6 `done` — build clean, 33/33 across eight files, manual
   `curl` checks passed, closed by explicit human instruction. Next unit is U5, still blocked
   on D1.
+- **2026-12-06 (Iteration 33):** U5 implemented with option B. `adr/0014` accepted. Revenue
+  is net and may be negative; `summary` and `top-customers` count sales only; the float
+  `revenue` field is gone. New `test/revenue.test.ts`; metrics tests rewritten around the new
+  semantics. U5 awaits verification.
+- **2026-12-06 (Iteration 34):** human rejected removing the float `revenue` field; it is
+  restored as a deprecated compatibility field (`adr/0015`). `adr/0014` marked amended. One
+  more HTTP test pins `revenue === revenue_cents / 100`.
+- **2026-12-07 (Iteration 35):** U5 `done` — build clean, 38/38 across nine files, dashboard
+  compared before/after, compatibility field confirmed. U9 proposed next.

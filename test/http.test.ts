@@ -110,3 +110,17 @@ test('http: a reversed date range is rejected', async () => {
     assert.equal(body.error, 'invalid_date_range', path);
   }
 });
+
+test('http: revenue keeps the deprecated float field for compatibility', async () => {
+  // Closed range over the single instant where the seeded order lives.
+  const instant = encodeURIComponent(new Date(1_759_771_200_000).toISOString());
+  const res = await fetch(`${baseUrl}/api/revenue?from=${instant}&to=${instant}`, {
+    headers: { 'X-Merchant-Id': OWNER },
+  });
+
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { revenue_cents: number; revenue: number };
+  assert.equal(body.revenue_cents, 500);
+  assert.equal(body.revenue, 5);
+  assert.equal(body.revenue, body.revenue_cents / 100, 'revenue must stay derived from cents');
+});

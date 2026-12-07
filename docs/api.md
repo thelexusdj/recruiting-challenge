@@ -62,7 +62,7 @@ Known gaps: input is only type-checked, not validated (see `PLAN.md`, U9).
 
 ## `GET /api/revenue?from=<ISO>&to=<ISO>`
 
-Both bounds required.
+Both bounds required. Returns **net** revenue: sales minus refunds.
 
 ```json
 {
@@ -75,17 +75,26 @@ Both bounds required.
 ```
 
 `from` and `to` echo the normalized bounds that were applied, not the raw input.
-`revenue` is a float in major units kept for backward compatibility; prefer
-`revenue_cents`.
+`revenue_cents` can be negative when the window contains more refunds than sales; that is
+deliberate (ADR-0014). Netting is per merchant, email and window — there is no link between
+a refund and the sale it reverses.
 
-Known issue: refunds are summed as positive revenue (see `PLAN.md`, U5).
+`revenue` is `revenue_cents / 100` in major units. It is **deprecated** and kept only for
+compatibility with existing consumers (ADR-0015); new consumers must use `revenue_cents`.
 
 ## `GET /api/metrics/summary`
 
 Returns `{ merchant_id, total_orders, unique_customers, avg_order_value_cents }`.
+
+All three counts are sales-only: a refund is not an order, so it does not enter
+`total_orders`, `unique_customers` or the average ticket (ADR-0014). `avg_order_value_cents`
+is rounded to whole cents.
 
 ## `GET /api/metrics/top-customers`
 
 Query: `limit` (default 5). Returns
 `{ customers: [{ customer_email, order_count, total_spent }] }`, highest `total_spent`
 first.
+
+`total_spent` is net per email: sales minus refunds. `order_count` counts sales only, so a
+customer with only refunds appears with a negative `total_spent` and `order_count` 0.

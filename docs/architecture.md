@@ -39,8 +39,9 @@ HTTP request
 
 Two tables: `merchants`, `orders`. See `db.ts` for the canonical DDL.
 
-`orders.type` is one of `'sale' | 'refund'`. A refund row records that a sale was
-reversed; it does not by itself reverse the sale row.
+`orders.type` is one of `'sale' | 'refund'`. A refund row stores a positive amount and does
+not reverse the sale row it refers to; there is no link between the two. Aggregates net them
+per merchant, email and window instead (ADR-0014).
 
 ## Tenancy
 

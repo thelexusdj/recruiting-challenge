@@ -58,12 +58,13 @@ function seed(): void {
   order('m6', ROUNDING, 'round@example.com', 1201);
 }
 
-test('metrics: summary counts only the merchant rows', () => {
+test('metrics: summary counts sales only, per merchant', () => {
   seed();
 
   const alpha = ordersDal.summaryByMerchant(ALPHA);
-  assert.equal(alpha.total_orders, 3);
-  assert.equal(alpha.unique_customers, 2);
+  // Two sales and one refund: the refund is not an order and its customer is not counted.
+  assert.equal(alpha.total_orders, 2);
+  assert.equal(alpha.unique_customers, 1);
 
   const beta = ordersDal.summaryByMerchant(BETA);
   assert.equal(beta.total_orders, 1);
@@ -77,16 +78,14 @@ test('metrics: summary rounds the average to whole cents', () => {
   assert.equal(ordersDal.summaryByMerchant(ROUNDING).avg_order_value_cents, 1101);
 });
 
-test('metrics: summary currently counts refunds as positive amounts', () => {
+test('metrics: the average excludes refunds from its denominator', () => {
   seed();
 
-  // Documents the behaviour U5 will change: 1000 + 1201 + 300 = 2501 over 3 rows.
-  const alpha = ordersDal.summaryByMerchant(ALPHA);
-  assert.equal(alpha.total_orders, 3);
-  assert.equal(alpha.avg_order_value_cents, 834);
+  // (1000 + 1201) / 2 = 1100.5, not (1000 + 1201 + 300) / 3.
+  assert.equal(ordersDal.summaryByMerchant(ALPHA).avg_order_value_cents, 1101);
 });
 
-test('metrics: top-customers orders by total spent and respects the limit', () => {
+test('metrics: top-customers ranks by net spend and counts sales only', () => {
   seed();
 
   const all = ordersDal.topCustomersByMerchant(ALPHA, 5);
@@ -94,7 +93,8 @@ test('metrics: top-customers orders by total spent and respects the limit', () =
     all.map((row) => [row.customer_email, row.order_count, row.total_spent]),
     [
       ['ana@example.com', 2, 2201],
-      ['bruno@example.com', 1, 300],
+      // A customer with only a refund: zero orders and a negative net.
+      ['bruno@example.com', 0, -300],
     ],
   );
 
