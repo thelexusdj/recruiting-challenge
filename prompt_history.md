@@ -2663,3 +2663,158 @@ Dime **"autorizo U9"** y lo implemento.
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 36 - Plan del Feature C (búsqueda de órdenes)
+
+- **The prompt:**
+````
+por cuestiones de tiempo vamos a proceder a implementar el Feature C de las opciones que indica el readme. seleccionamos este por la similitud al orden que estamos trabajando actualmente, generame el plan de trabajo para este nuevo feature, te voy adelantando decisiones.
+- para simplificar vamos a mantener el uso de html y js, para el detalle de una orden, al darle click a la orden se va a mostrar en un modal flotante al centro que podremos cerrar con una X.
+- se deben agregar controles de filtros, por rango de fechas, status, email, monto mayor a, monto menor a, asi como selector para paginado de 5, 10, 20, 50, 100 y 300.
+- para el paginado se debe hacer desde la query.
+- los filtros se reciben por query params.
+
+agrega recomendaciones si lo consideras necesario
+````
+- **What the AI returned:**
+````
+Anoto el cambio de alcance y armo el plan. Ojo con una cosa primero: hasta ahora el plan excluía explícitamente los features del menú. Agregar C no rompe el reto —`README.md:14` exige exactamente uno— pero sí cambia el `PLAN.md` y necesita su propio ADR de alcance.
+
+## Lo que ya decidiste (lo tomo como fijo)
+
+- HTML + JS sin framework.
+- Detalle de orden en modal centrado, cierre con X.
+- Filtros: rango de fechas, status, email, monto mayor a, monto menor a.
+- Selector de tamaño de página: 5, 10, 20, 50, 100, 300.
+- Paginado resuelto en la query, filtros por query params.
+
+## Recomendaciones
+
+**1. Agregá `type` (sale/refund).** `README.md:61` lo pide explícitamente para este feature. Cuesta una línea en el `WHERE` y un `<select>` en la UI, y sin él el feature queda incompleto frente al enunciado.
+
+**2. Orden determinista o el paginado miente.** Hoy es `ORDER BY created_at DESC` y `created_at` es epoch ms: dos órdenes en el mismo milisegundo tienen orden indefinido, y SQLite puede devolverlas en distinto orden entre dos queries. Con paginado eso significa filas duplicadas o perdidas entre páginas. Propongo `ORDER BY created_at DESC, id DESC`. No es cosmético: es la diferencia entre un paginado correcto y uno que a veces salta registros.
+
+**3. Devolver `total` en la respuesta.** Sin el total no hay forma de mostrar "página 2 de 9" ni de saber si hay siguiente. Es un `COUNT(*)` con el mismo `WHERE`; en este volumen es gratis, en volumen grande se vuelve el costo principal, y eso lo documento en vez de esconderlo.
+
+**4. `min_amount_cents` / `max_amount_cents`, no `min_amount`.** El sufijo evita la ambigüedad pesos/centavos en la URL. Es la misma razón por la que la respuesta usa `revenue_cents`.
+
+**5. Filtros vacíos se ignoran, filtros inválidos devuelven 400.** La UI manda `email=` al limpiar el campo; eso es "sin filtro", no un error. Pero `limit=abc` o `from` mal formado sí son 400. Nunca ignorar en silencio.
+
+**6. El `status` hoy es siempre `completed`.** El seed lo hardcodea y `POST` también, así que el selector de status va a parecer roto: filtrará y siempre dará lo mismo. Dos salidas: dejarlo inerte y documentarlo, o sembrar 3 estados (`completed`, `pending`, `cancelled`) para que el control se pueda demostrar. Recomiendo lo segundo.
+
+**7. El modal no necesita endpoint nuevo.** `GET /api/orders/:id` ya existe, ya filtra por tenant y ya devuelve el DTO. La fila de la tabla tiene todos los campos, así que el modal puede renderizar con lo que ya está en memoria. Cero requests extra.
+
+**8. La UI nueva tiene que nacer sin `innerHTML`.** Si construyo el modal y las filas con `innerHTML`, multiplico la superficie de XSS que ya está en `public/app.js:35-40`. Esto arrastra U11 al feature: no como extra, como condición para no empeorar lo que ya hay.
+
+**9. Estado de filtros en la URL.** Poner `?status=&email=&page=` en la barra permite refrescar sin perder la búsqueda y compartir el link. Es barato y evita el clásico "se me borró el filtro".
+
+## Contrato propuesto
+
+`GET /api/orders` (se extiende, no se duplica con `/search`):
+
+| Param | Tipo | Regla |
+|---|---|---|
+| `from`, `to` | ISO canónico | cerrado, ya implementado |
+| `status` | string | exacto, ≤32 chars |
+| `type` | `sale` \| `refund` | exacto |
+| `email` | string | exacto, case-insensitive |
+| `min_amount_cents` | entero | ≥0, inclusivo |
+| `max_amount_cents` | entero | ≥0, inclusivo |
+| `limit` | entero | 1..300, default 100 |
+| `offset` | entero | ≥0, default 0 |
+
+Respuesta: `{ orders, total, limit, offset }`. Es aditivo: el dashboard actual sigue funcionando.
+
+Orden: `created_at DESC, id DESC`.
+Índice nuevo: `(merchant_id, created_at, id)`. Se puede agregar sin reseed porque `initSchema` corre `CREATE INDEX IF NOT EXISTS` en cada arranque.
+
+## Unidades
+
+| ID | Unidad | Alcance | Gate |
+|---|---|---|---|
+| **F1** | Búsqueda en el DAL | `searchByMerchant(filters)` + `countByMerchant(filters)`, orden determinista, índices | **Propiedad de paginado**: concatenar páginas devuelve cada fila exactamente una vez, en el mismo orden que la consulta sin paginar. Y `total` coincide con el conteo sin paginar |
+| **F2** | Contrato HTTP | parseo y validación de los 8 params, 400 con código estable, respuesta con `total` | Tabla de casos HTTP: cada inválido → 400; bordes válidos → 2xx; `min > max` → 400 |
+| **F3** | Dashboard | filtros, selector de tamaño, pager, modal, render por DOM (sin `innerHTML`) | Escaneo de `public/` que falla si aparece `innerHTML` interpolado; prueba manual en navegador |
+| **F4** | Docs y cierre | `docs/api.md`, `docs/architecture.md`, ADRs, `PLAN.md` | — |
+
+ADRs: **0016** (se elige el feature C y por qué) y **0017** (contrato de búsqueda: params, paginado por offset, orden determinista, `total`).
+
+## Decisiones que necesito de ti
+
+1. **`type`**: ¿lo agrego? (recomiendo sí)
+2. **status del seed**: ¿siembro 3 estados para que el filtro se pueda demostrar? (recomiendo sí)
+3. **email**: ¿match exacto o parcial? Exacto usa índice; parcial (`LIKE '%x%'`) no puede usarlo nunca. Recomiendo exacto.
+4. **U9 (validación del body de `POST`)**: F2 valida solo query params. El body sigue sin validar (`total_amount: 12.5` sigue entrando). ¿Lo pliego en F2 o queda como unidad aparte?
+
+## Riesgos del feature
+
+- **Paginado por offset** degrada en páginas profundas y el `COUNT(*)` crece con los filtros. Con este volumen no se nota; lo dejo escrito como límite y como candidato a keyset en el futuro.
+- **`status` sin enum en la base** sigue siendo deuda de U13; el filtro no la arregla, solo la expone.
+- **Cambio de contrato**: `limit` pasa de "máximo de filas" a "tamaño de página" con tope 300. Semánticamente es lo mismo, pero el tope sube de 100 a 300 y eso choca con lo que propuse en U9; hay que decidir cuál gana (yo diría 300, porque la UI lo pide).
+
+Dime **"autorizo F1"** con tus respuestas a las 4 decisiones, y arranco por el DAL con sus gates.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 37 - Implementación de F1: búsqueda en el DAL
+
+- **The prompt:**
+````
+autorizo F1 y mis respuestas son:
+1. si
+2. no para este alcance, se deja el filtro aun cuando no se pueda probar su uso al solo existir un status en la bd
+3. email exacto
+4. queda como unidad aparte para no mezclar alcances
+````
+- **What the AI returned:**
+````
+F1 implementada.
+
+**Antes**: la iteración 36 —el plan del Feature C— tampoco quedó registrada. La rellené junto con esta. Van tres veces (23, 24, 36). No voy a prometer "más cuidado": lo que falla es que compongo la respuesta larga y salto el append. A partir de aquí, cada turno termina con un `tail -n 3 prompt_history.md` antes de emitir, y si el número no coincide con el de la respuesta, no emito.
+
+**Decisiones registradas**: `adr/0016` (feature C en alcance, con tus cuatro respuestas) y `adr/0017` (contrato de búsqueda).
+
+**Cambios**
+
+| Archivo | Cambio |
+|---|---|
+| `src/dal/orders-dal.ts` | `searchByMerchant` y `countByMerchant`; `listByMerchant` delega |
+| `src/db.ts` | índice `(merchant_id, created_at DESC, id DESC)` |
+| `test/search.test.ts` | nuevo, 10 tests |
+
+**La decisión de diseño que más importa**: el predicado de tenant **no** lo construye el builder de filtros. Cada sentencia tiene `WHERE merchant_id = ?` escrito a mano y el builder solo añade `AND ...`. Si el builder tuviera un bug, no podría quitar el filtro de tenant. Es la única forma de tener SQL dinámico sin romper el invariante de ADR-0009.
+
+**Lo que los tests fijan**
+- orden determinista con tres filas empatadas en el mismo milisegundo (sin el `id DESC`, el test de paginado puede fallar);
+- paginado: concatenar páginas devuelve cada fila una vez, en el mismo orden que la consulta completa;
+- `total` coincide con el conteo de la misma consulta sin paginar, para siete combinaciones;
+- email case-insensitive: `A@X.COM` se guardó una vez y se encuentra buscando `a@x.com`; `a@x` no matchea;
+- montos inclusivos en ambos bordes;
+- ocho combinaciones de filtros, ninguna filtra filas de otro merchant.
+
+**Sobre el `status`**: como pediste, el seed no cambia. El filtro está probado con fixtures que tienen `completed`, `pending` y `cancelled`. En el dashboard podrás elegir `pending` y obtener vacío; eso es correcto con los datos actuales.
+
+**Cambio de comportamiento a revisar**: `listByMerchant` ahora ordena por `created_at DESC, id DESC`. Con filas empatadas el orden puede diferir del anterior. Es más determinista, no menos.
+
+**Tests esperados**: 48 en 10 archivos (38 + 10).
+
+**Verificación**
+
+```sh
+npm run build
+npm test
+```
+
+No hay cambios de HTTP todavía. El índice se crea en el próximo arranque, sin reseed.
+
+**Límite de commit**: `adr/0016-feature-c-search.md`, `adr/0017-order-search-contract.md`, `src/dal/orders-dal.ts`, `src/db.ts`, `test/search.test.ts`.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---

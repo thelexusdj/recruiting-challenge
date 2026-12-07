@@ -6,6 +6,9 @@ import type { MerchantId } from '../lib/tenant.js';
  *
  * Today reads and writes share one handle. If a read replica or a dedicated read-only
  * handle ever exists, this function is the only thing that changes (ADR-0011).
+ *
+ * Only stale-tolerant aggregates use it. Anything a user reads right after writing — the
+ * order list, an order by id — deliberately stays on the writer.
  */
 function readConnection() {
   return db;
@@ -22,6 +25,76 @@ export interface OrderRow {
   created_at: number;
 }
 
+/** Search filters. Every field is optional; an absent field is not a filter. */
+export interface OrderFilters {
+  /** Inclusive lower bound, epoch milliseconds. */
+  from?: number;
+  /** Inclusive upper bound, epoch milliseconds. */
+  to?: number;
+  status?: string;
+  type?: 'sale' | 'refund';
+  /** Exact match, case-insensitive. */
+  email?: string;
+  /** Inclusive lower bound, integer cents. */
+  minAmountCents?: number;
+  /** Inclusive upper bound, integer cents. */
+  maxAmountCents?: number;
+}
+
+export interface OrderSearch extends OrderFilters {
+  limit?: number;
+  offset?: number;
+}
+
+/**
+ * Builds the `AND ...` suffix for a filter set.
+ *
+ * The tenant predicate is deliberately **not** built here: it stays hardcoded in each
+ * statement so a bug in this function cannot remove it (ADR-0009, ADR-0017). This function
+ * only ever appends conditions.
+ */
+function filterSuffix(filters: OrderFilters): {
+  suffix: string;
+  params: Array<string | number>;
+} {
+  const conditions: string[] = [];
+  const params: Array<string | number> = [];
+
+  if (filters.from !== undefined) {
+    conditions.push('created_at >= ?');
+    params.push(filters.from);
+  }
+  if (filters.to !== undefined) {
+    conditions.push('created_at <= ?');
+    params.push(filters.to);
+  }
+  if (filters.status !== undefined) {
+    conditions.push('status = ?');
+    params.push(filters.status);
+  }
+  if (filters.type !== undefined) {
+    conditions.push('type = ?');
+    params.push(filters.type);
+  }
+  if (filters.email !== undefined) {
+    conditions.push('customer_email = ? COLLATE NOCASE');
+    params.push(filters.email);
+  }
+  if (filters.minAmountCents !== undefined) {
+    conditions.push('total_amount >= ?');
+    params.push(filters.minAmountCents);
+  }
+  if (filters.maxAmountCents !== undefined) {
+    conditions.push('total_amount <= ?');
+    params.push(filters.maxAmountCents);
+  }
+
+  return {
+    suffix: conditions.length === 0 ? '' : `AND ${conditions.join(' AND ')}`,
+    params,
+  };
+}
+
 /**
  * Data-access layer for orders. All order queries should go through here.
  *
@@ -33,27 +106,44 @@ export interface OrderRow {
  */
 export const ordersDal = {
   /**
-   * Reads that must reflect the caller's own writes (a create followed by a list) go to
-   * the writer directly. Only stale-tolerant aggregates use `readConnection()`.
+   * Kept for existing callers: the recent-orders list is a search without filters.
    */
   listByMerchant(
     merchantId: MerchantId,
     opts: { from?: number; to?: number; limit?: number } = {},
   ): OrderRow[] {
-    const limit = opts.limit ?? 100;
-    if (opts.from !== undefined && opts.to !== undefined) {
-      return db
-        .prepare(
-          `SELECT * FROM orders
-           WHERE merchant_id = ? AND created_at >= ? AND created_at <= ?
-           ORDER BY created_at DESC
-           LIMIT ?`,
-        )
-        .all(merchantId, opts.from, opts.to, limit) as OrderRow[];
-    }
+    return this.searchByMerchant(merchantId, opts);
+  },
+
+  /**
+   * Filtered, paginated search.
+   *
+   * The ordering is `created_at DESC, id DESC` on purpose: timestamps have millisecond
+   * resolution, so ties are possible and a non-deterministic order makes pagination repeat
+   * or skip rows (ADR-0017).
+   */
+  searchByMerchant(merchantId: MerchantId, search: OrderSearch = {}): OrderRow[] {
+    const { suffix, params } = filterSuffix(search);
+    const limit = search.limit ?? 100;
+    const offset = search.offset ?? 0;
+
     return db
-      .prepare(`SELECT * FROM orders WHERE merchant_id = ? ORDER BY created_at DESC LIMIT ?`)
-      .all(merchantId, limit) as OrderRow[];
+      .prepare(
+        `SELECT * FROM orders
+         WHERE merchant_id = ? ${suffix}
+         ORDER BY created_at DESC, id DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .all(merchantId, ...params, limit, offset) as OrderRow[];
+  },
+
+  /** Number of rows matching the same filters, ignoring pagination. */
+  countByMerchant(merchantId: MerchantId, filters: OrderFilters = {}): number {
+    const { suffix, params } = filterSuffix(filters);
+    const row = db
+      .prepare(`SELECT COUNT(*) AS n FROM orders WHERE merchant_id = ? ${suffix}`)
+      .get(merchantId, ...params) as { n: number };
+    return row.n;
   },
 
   /** Read-your-own-writes: `create()` resolves through this, so it must hit the writer. */

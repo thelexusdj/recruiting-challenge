@@ -70,6 +70,9 @@ export function initSchema(): void {
 
     CREATE INDEX IF NOT EXISTS idx_orders_merchant ON orders(merchant_id);
     CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
+    -- Serves the search sort: filter by merchant, order by created_at then id (ADR-0017).
+    CREATE INDEX IF NOT EXISTS idx_orders_merchant_created
+      ON orders(merchant_id, created_at DESC, id DESC);
   `);
 
   db.pragma(`user_version = ${SCHEMA_VERSION}`);

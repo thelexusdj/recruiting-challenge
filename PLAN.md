@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-07 (Iteration 35).
+- **Last updated:** 2026-12-07 (Iteration 36).
 
 ## How to read this file
 
@@ -23,14 +23,14 @@ truth for unit order, dependencies, and status.
 
 ## Current position
 
-- **Next unit:** U9 — input validation at the edge. Plan handed over; awaiting
-  authorization.
-- **Then:** U10 (error contract), U11 (XSS), U12 (remaining scan), U15 (docs
-  consolidation), U16 (close-out). Optional: U3 (harness), U13 (constraints).
+- **Next unit:** human verification of F1, then F2 (HTTP contract).
+- **Awaiting verification:** F1 (search in the DAL). Code and tests are written; docs come
+  in F4.
+- **Then:** F2, F3, U9 (body validation), U10, U11 (absorbed into F3), U12, U15, U16.
 - **Awaiting commit:** U4 is verified but not committed. U7 and the evidence note are in
   `43ed7c5` and `9a73491`.
-- **Scope:** quality issues and documentation only. No feature from the `README.md`
-  menu (A, B, C, or a fourth option) is part of this plan.
+- **Scope:** quality issues, documentation, and exactly one README feature — C, order search
+  with filters (ADR-0016). A, B and any fourth option stay out.
 
 ## Units
 
@@ -55,6 +55,10 @@ Listed in execution order, not in numeric order.
 | U13 | DB constraints + composite index | optional | pending | U5, U9 | — |
 | U14 | Type/dependency hygiene | optional | done | — | — |
 | U16 | Close-out: gates, audit, commit boundaries, browser check | core | pending | U15 | — |
+| F1 | Feature C: search in the DAL (filters, count, deterministic order, index) | core | awaiting verification | — | 0016 feature C, 0017 search contract |
+| F2 | Feature C: HTTP search contract + query validation | core | pending | F1 | 0017 search contract |
+| F3 | Feature C: dashboard filters, pager, order modal, DOM-safe rendering | core | pending | F2 | — |
+| F4 | Feature C: docs and close-out | core | pending | F3 | — |
 
 ## Open decisions
 
@@ -87,13 +91,15 @@ Each decision closes inside its unit and is recorded in an ADR before implementa
 | 0013 | Closed date ranges | accepted |
 | 0014 | Net revenue and sales-only metrics | accepted, amended by 0015 |
 | 0015 | Keep the legacy float `revenue` field | accepted |
+| 0016 | Feature C (order search with filters) is in scope | accepted |
+| 0017 | Order search contract | accepted |
 
 ADR numbers are assigned when the file is created, so a proposal that is not yet
 authorized does not reserve a number for later units.
 
 ## Out of scope
 
-- Features A, B, C, and any fourth option from the `README.md` menu.
+- Features A, B, and any fourth option from the `README.md` menu. C is in scope.
 - Real authentication (JWT, sessions). The placeholder is documented, not replaced.
 - Migration framework, frontend framework, validation library, `supertest`, `jsdom`,
   `eslint`: all require new dependencies.
@@ -230,3 +236,7 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
   more HTTP test pins `revenue === revenue_cents / 100`.
 - **2026-12-07 (Iteration 35):** U5 `done` — build clean, 38/38 across nine files, dashboard
   compared before/after, compatibility field confirmed. U9 proposed next.
+- **2026-12-07 (Iteration 36):** scope change: the human selected README feature C (order
+  search with filters). `adr/0016` and `adr/0017` accepted. F1 implemented: `searchByMerchant`
+  and `countByMerchant` with seven optional filters, `created_at DESC, id DESC` ordering,
+  and a composite index. `listByMerchant` now delegates to the search. 10 new tests.
