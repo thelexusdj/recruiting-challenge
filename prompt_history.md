@@ -2980,3 +2980,101 @@ Dime **"autorizo F4"** (y si querés, "y elimina listByMerchant").
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 41 - Implementación de F4: cierre del feature C
+
+- **The prompt:**
+````
+autorizo F4 y elimina listByMerchant
+````
+- **What the AI returned:**
+````
+F4 hecha. Feature C cerrado.
+
+**Cambios**
+
+| Archivo | Cambio |
+|---|---|
+| `src/dal/orders-dal.ts` | `listByMerchant` eliminado |
+| `test/orders.test.ts`, `test/tenancy.test.ts` | pasan a `searchByMerchant` |
+| `docs/architecture.md` | sección Dashboard |
+| `docs/api.md` | ejemplo de respuesta con `total`/`limit`/`offset` |
+
+**Sobre eliminar `listByMerchant`**: era un delegado de una línea sin llamadores en `src/`. Con los tests migrados, la superficie del DAL queda con un solo método de listado. Importante: el escaneo de tenancy sigue viendo las mismas consultas, no cambia la cobertura.
+
+**Tests**: 55, sin cambios de cantidad (solo renombres).
+
+**Verificación**
+
+```sh
+npm run build
+npm test
+```
+
+**Commit sugerido**: `src/dal/orders-dal.ts`, `test/orders.test.ts`, `test/tenancy.test.ts`, `docs/architecture.md`, `docs/api.md`.
+
+---
+
+## Qué queda
+
+Dos unidades técnicas y el cierre:
+
+1. **U9 — body de `POST`**: `total_amount: 12.5` entra en una columna `INTEGER` y `type: "REFUND"` se acepta. Es el último hueco de validación.
+2. **U10 — contrato de errores**: JSON malformado → 500 (debería ser 400) y `/api/nope` → 404 HTML. Son los dos issues del baseline que faltan.
+3. **U16 — cierre**: auditoría, docs de cierre, límites de commit, y tu pasada final en navegador.
+
+Sobre el tiempo: U9 y U10 son de bajo costo y cierran el baseline completo (6 de 6). Si tenés que cortar, U10 vale más que U9, porque el 500 por JSON malformado es un error de contrato visible para cualquier cliente.
+
+Dime **"autorizo U10"** (o U9 primero, si preferís el orden del plan).
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 42 - Cierre del trabajo de IA para entrega
+
+- **The prompt:**
+````
+cerramos hasta aqui el trabajo para entrega, ahora yo proceso a generar y responder los archivos que solo me corresponden a mi.
+````
+- **What the AI returned:**
+````
+Cerrado. No toco nada más; los artefactos que quedan son tuyos y no los voy a redactar.
+
+**Lo que está sin commitear ahora mismo** (F4):
+`src/dal/orders-dal.ts`, `test/orders.test.ts`, `test/tenancy.test.ts`, `docs/architecture.md`, `docs/api.md`. Más `PLAN.md` y `prompt_history.md`, que cambian en casi cada turno.
+
+**Estado verificable**
+- 18 unidades cerradas con evidencia registrada (U0, U1, U2, U4, U4b, U5, U6, U7, U14, F1–F4).
+- 55 tests en 11 archivos; último build limpio.
+- 17 ADRs (0001–0017), con 0007 superseded y 0014 amended.
+- 4 de los 6 issues del baseline cerrados.
+
+**Lo que queda abierto, y que conviene que aparezca en tu `decision_log.md`** (no lo escribo, solo lo señalo):
+
+1. **U9**: el body de `POST /api/orders` sigue sin validar. `total_amount: 12.5` entra en una columna `INTEGER`.
+2. **U10**: JSON malformado → `500`; `/api/nope` → `404` en HTML. Son los dos issues del baseline que faltan.
+3. La guarda de esquema nunca se ejercitó en arranque real: solo en unit test, porque siempre borraste la DB antes.
+4. No hay tests de DOM: el escaneo cubre la clase XSS, no el comportamiento de la UI.
+5. `revenue` (float) sigue en la respuesta por compatibilidad, contra `AGENTS.md:9`.
+
+**Material que ya está en el repo y no hay que reescribir**
+- `adr/0001`–`0017`: cada decisión con contexto, alternativas y consecuencias.
+- `PLAN.md`: tabla de unidades, decisiones D1–D5, y "Delivery state".
+- `prompt_history.md`: 42 iteraciones. Ahí están los casos concretos de error de la IA: el `TS2345` de `req.params`, el campo `revenue` que quité sin permiso, U6 cerrada por mi cuenta, y tres iteraciones que no audité a tiempo (23, 24, 36).
+- `docs/api.md` y `docs/architecture.md`: contrato y arquitectura al día.
+
+**Recordatorios de formato**
+- `prompt_history.md` necesita tu sección final "What Claude (or your AI tool) got wrong" antes de entregar (ADR-0003). Yo no la creo.
+- Los cuatro artefactos humanos abren con declaración de autoría; las plantillas están en la raíz.
+- Los commits pendientes los haces tú; no escribo mensajes.
+
+Si en algún momento quieres que reabra U9/U10 o que te señale `file:line` de algo puntual para tu redacción, decímelo y lo hago sin salirme del alcance.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---

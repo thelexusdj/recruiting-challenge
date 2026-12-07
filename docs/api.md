@@ -56,6 +56,25 @@ Returns `{ orders: Order[], total, limit, offset }`. `total` counts every row ma
 filters, ignoring pagination. Ordering is `created_at DESC, id DESC`; the `id` tiebreaker is
 what keeps pages from overlapping when two orders share a millisecond.
 
+```json
+{
+  "orders": [
+    {
+      "id": "3fb4d317-d224-491f-981a-a03f5bb26629",
+      "merchant_id": "m_acme",
+      "customer_email": "elena@example.com",
+      "total_amount": 10346,
+      "type": "refund",
+      "status": "completed",
+      "created_at": "2026-12-04T13:17:04.825Z"
+    }
+  ],
+  "total": 42,
+  "limit": 10,
+  "offset": 0
+}
+```
+
 `Order`:
 
 | Field | Type | Notes |

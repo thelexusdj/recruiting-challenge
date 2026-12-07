@@ -17,7 +17,7 @@ function ensureMerchant(id: string): void {
   );
 }
 
-test('orders DAL: create + listByMerchant returns the order', () => {
+test('orders DAL: create + searchByMerchant returns the order', () => {
   const merchant = asMerchantId('m_test');
   ensureMerchant(merchant);
 
@@ -37,7 +37,7 @@ test('orders DAL: create + listByMerchant returns the order', () => {
   assert.equal(created.id, 'o1');
   assert.equal(created.created_at, createdAt);
 
-  const list = ordersDal.listByMerchant(merchant);
+  const list = ordersDal.searchByMerchant(merchant);
   const stored = list.find((order) => order.id === 'o1');
   assert.ok(stored, 'the created order must be listed');
   assert.equal(stored.total_amount, 5000);
@@ -100,7 +100,7 @@ test('orders DAL: date range is closed, both bounds are included', () => {
   ordersDal.create({ ...base, id: 'o_after_to', total_amount: 800 }, to + 1);
 
   const ids = ordersDal
-    .listByMerchant(merchant, { from, to })
+    .searchByMerchant(merchant, { from, to })
     .map((order) => order.id)
     .sort();
 

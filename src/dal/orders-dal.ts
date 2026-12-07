@@ -106,16 +106,6 @@ function filterSuffix(filters: OrderFilters): {
  */
 export const ordersDal = {
   /**
-   * Kept for existing callers: the recent-orders list is a search without filters.
-   */
-  listByMerchant(
-    merchantId: MerchantId,
-    opts: { from?: number; to?: number; limit?: number } = {},
-  ): OrderRow[] {
-    return this.searchByMerchant(merchantId, opts);
-  },
-
-  /**
    * Filtered, paginated search.
    *
    * The ordering is `created_at DESC, id DESC` on purpose: timestamps have millisecond

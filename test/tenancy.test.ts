@@ -58,15 +58,15 @@ function sqlLiterals(source: string): string[] {
   return [...source.matchAll(/`([^`]*)`/g)].map((match) => match[1] ?? '');
 }
 
-test('tenancy: listByMerchant never returns another merchant rows', () => {
+test('tenancy: searchByMerchant never returns another merchant rows', () => {
   seedTenants();
 
   assert.deepEqual(
-    ordersDal.listByMerchant(ACME).map((order) => order.id),
+    ordersDal.searchByMerchant(ACME).map((order) => order.id),
     ['o_acme'],
   );
   assert.deepEqual(
-    ordersDal.listByMerchant(BISTRO).map((order) => order.id),
+    ordersDal.searchByMerchant(BISTRO).map((order) => order.id),
     ['o_bistro'],
   );
 });

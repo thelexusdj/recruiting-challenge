@@ -35,6 +35,23 @@ HTTP request
   → back up through order-dto (row → JSON resource)
 ```
 
+## Dashboard
+
+Plain HTML and JavaScript, no framework (ADR-0016).
+
+- Rendering is DOM-only: `textContent` and `createElement`. `test/architecture.test.ts` fails
+  if any file in `public/` mentions `innerHTML`, `outerHTML` or `insertAdjacentHTML`, so the
+  XSS class cannot come back through a new screen.
+- The order detail uses the native `<dialog>` element: centred by the browser, closed by
+  ESC, by the X button and by clicking the backdrop.
+- Filters, page size and offset live in the query string, so a refresh keeps the current
+  search. The URL stores what the user typed, not the ISO instants.
+- Date inputs become local day boundaries: `from` is the first millisecond of the local day,
+  `to` is the last. The end of a day is "start of the next day minus 1 ms", because a DST day
+  is 23 or 25 hours long.
+- API errors are rendered in a status line instead of being swallowed: a `400` from the
+  search contract is visible, not an empty table.
+
 ## Data model
 
 Two tables: `merchants`, `orders`. See `db.ts` for the canonical DDL.

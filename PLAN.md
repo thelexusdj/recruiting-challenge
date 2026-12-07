@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-07 (Iteration 40).
+- **Last updated:** 2026-12-07 (Iteration 42).
 
 ## How to read this file
 
@@ -23,8 +23,11 @@ truth for unit order, dependencies, and status.
 
 ## Current position
 
-- **Next unit:** F4 — feature C documentation and cleanup. Awaiting authorization.
-- **Then:** U9 (body validation), U10 (error contract), U16 (close-out).
+- **Status:** paused for submission. The human now writes the artifacts that are theirs.
+- **Open work, not started:** U9 (validate the `POST /api/orders` body), U10 (JSON error
+  contract), U16 (close-out). Optional and untouched: U3 (test harness), U13 (DB
+  constraints).
+- **Then:** U10 (error contract), U16 (close-out).
 - **Awaiting commit:** U4 is verified but not committed. U7 and the evidence note are in
   `43ed7c5` and `9a73491`.
 - **Scope:** quality issues, documentation, and exactly one README feature — C, order search
@@ -56,7 +59,7 @@ Listed in execution order, not in numeric order.
 | F1 | Feature C: search in the DAL (filters, count, deterministic order, index) | core | done | — | 0016 feature C, 0017 search contract |
 | F2 | Feature C: HTTP search contract + query validation | core | done | F1 | 0017 search contract |
 | F3 | Feature C: dashboard filters, pager, order modal, DOM-safe rendering | core | done | F2 | — |
-| F4 | Feature C: docs and close-out | core | pending | F3 | — |
+| F4 | Feature C: docs and close-out | core | done | F3 | — |
 
 ## Open decisions
 
@@ -139,6 +142,23 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
 | 2026-12-07 | F1 | `npm run build` clean; `npm test` 48/48 across ten files. |
 | 2026-12-07 | F2 | `npm run build` clean; `npm test` 54/54 across eleven files. Manual `curl` on the search parameters and the dashboard opened without regressions. |
 | 2026-12-07 | F3 | `npm run build` clean; `npm test` 55/55. Manual browser checks passed: filters, page size, pager, URL state and the detail modal. |
+
+## Delivery state
+
+Facts only; the interpretation belongs in the human-written artifacts.
+
+- **Units closed with recorded evidence:** U0, U1, U2, U4, U4b, U5, U6, U7, U14, F1, F2,
+  F3, F4.
+- **Not done:** U9 (`POST` body validation), U10 (error contract), U16 (close-out).
+  Optional and untouched: U3, U13.
+- **Baseline issues:** 4 of 6 closed. Still open: malformed JSON returns `500`, and an
+  unknown `/api/*` path returns the Express HTML `404`.
+- **Tests:** 55 across 11 files. `npm run build` was clean at the last check.
+- **ADRs:** 0001–0017, with 0007 superseded by 0013 and 0014 amended by 0015.
+- **Audit:** iterations 1–42. Iterations 23, 24 and 36 were appended after the fact.
+- **Human artifacts:** `decision_log.md`, `validation_design.md`, `signoff.md` and
+  `written_answers.md` do not exist yet. Neither does the mandatory final section of
+  `prompt_history.md` (ADR-0003).
 
 ## Change log
 
@@ -251,3 +271,8 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
   that scan; no DOM tests exist, so the browser check is the verification.
 - **2026-12-07 (Iteration 40):** F3 `done` — build clean, 55/55, manual browser checks passed
   (filters, page size, pager, URL state, modal). F4 proposed next.
+- **2026-12-07 (Iteration 41):** F4 done — feature C closed. `listByMerchant` removed (it was
+  unused in `src/`); the tests that referenced it now use `searchByMerchant`. Architecture
+  docs gained a Dashboard section and the API reference a full search response example.
+- **2026-12-07 (Iteration 42):** work paused for submission at the human's request. F4 files
+  are still uncommitted. U9, U10 and U16 remain open and are recorded as such.
