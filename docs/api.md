@@ -34,8 +34,27 @@ No auth. Returns `{ ok: true }`.
 
 ## `GET /api/orders`
 
-Query: `from`, `to` (ISO 8601 UTC, both or neither), `limit` (default 100).
-Returns `{ orders: Order[] }`, newest first.
+Order search with filters and server-side pagination (ADR-0017).
+
+| Parameter | Type | Rule |
+|---|---|---|
+| `from`, `to` | ISO 8601 UTC | closed range, both or neither |
+| `status` | string | exact match, max 32 characters |
+| `type` | `sale` \| `refund` | exact match |
+| `email` | string | exact match, case-insensitive, max 254 characters |
+| `min_amount_cents`, `max_amount_cents` | integer | inclusive bounds, `>= 0` |
+| `limit` | integer | page size, `1..300`, default 100 |
+| `offset` | integer | `>= 0`, default 0 |
+
+An absent parameter is not a filter. An empty string is treated as absent. A present but
+malformed value returns `400` with a specific code: `invalid_limit`, `invalid_offset`,
+`invalid_status`, `invalid_type`, `invalid_email`, `invalid_min_amount`,
+`invalid_max_amount`, `invalid_amount_range`, `invalid_from`, `invalid_to`,
+`incomplete_date_range` or `invalid_date_range`.
+
+Returns `{ orders: Order[], total, limit, offset }`. `total` counts every row matching the
+filters, ignoring pagination. Ordering is `created_at DESC, id DESC`; the `id` tiebreaker is
+what keeps pages from overlapping when two orders share a millisecond.
 
 `Order`:
 

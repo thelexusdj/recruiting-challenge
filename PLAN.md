@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-07 (Iteration 36).
+- **Last updated:** 2026-12-07 (Iteration 38).
 
 ## How to read this file
 
@@ -23,10 +23,9 @@ truth for unit order, dependencies, and status.
 
 ## Current position
 
-- **Next unit:** human verification of F1, then F2 (HTTP contract).
-- **Awaiting verification:** F1 (search in the DAL). Code and tests are written; docs come
-  in F4.
-- **Then:** F2, F3, U9 (body validation), U10, U11 (absorbed into F3), U12, U15, U16.
+- **Next unit:** human verification of F2, then F3 (dashboard: filters, pager, modal).
+- **Awaiting verification:** F2 (HTTP search contract). Code, tests and docs are written.
+- **Then:** F3, F4, U9 (body validation), U10, U11 (absorbed into F3), U12, U15, U16.
 - **Awaiting commit:** U4 is verified but not committed. U7 and the evidence note are in
   `43ed7c5` and `9a73491`.
 - **Scope:** quality issues, documentation, and exactly one README feature — C, order search
@@ -55,8 +54,8 @@ Listed in execution order, not in numeric order.
 | U13 | DB constraints + composite index | optional | pending | U5, U9 | — |
 | U14 | Type/dependency hygiene | optional | done | — | — |
 | U16 | Close-out: gates, audit, commit boundaries, browser check | core | pending | U15 | — |
-| F1 | Feature C: search in the DAL (filters, count, deterministic order, index) | core | awaiting verification | — | 0016 feature C, 0017 search contract |
-| F2 | Feature C: HTTP search contract + query validation | core | pending | F1 | 0017 search contract |
+| F1 | Feature C: search in the DAL (filters, count, deterministic order, index) | core | done | — | 0016 feature C, 0017 search contract |
+| F2 | Feature C: HTTP search contract + query validation | core | awaiting verification | F1 | 0017 search contract |
 | F3 | Feature C: dashboard filters, pager, order modal, DOM-safe rendering | core | pending | F2 | — |
 | F4 | Feature C: docs and close-out | core | pending | F3 | — |
 
@@ -138,6 +137,7 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
 | 2026-12-06 | U1 | `npm run build` clean; `npm test` 32/32 across eight files. Server started, dashboard exercised manually, `/api/health` answers. |
 | 2026-12-06 | U6 | `npm run build` clean; `npm test` 33/33 across eight files. Manual `curl`: equal `from`/`to` returns the orders of that instant, a reversed range returns `400`. Closed by the human's explicit instruction. |
 | 2026-12-07 | U5 | `npm run build` clean; `npm test` 38/38 across nine files. The dashboard was compared with a stale tab against the new code, and the revenue difference is visible. `/api/revenue` returns both `revenue_cents` and the deprecated `revenue`. |
+| 2026-12-07 | F1 | `npm run build` clean; `npm test` 48/48 across ten files. |
 
 ## Change log
 
@@ -240,3 +240,7 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
   search with filters). `adr/0016` and `adr/0017` accepted. F1 implemented: `searchByMerchant`
   and `countByMerchant` with seven optional filters, `created_at DESC, id DESC` ordering,
   and a composite index. `listByMerchant` now delegates to the search. 10 new tests.
+- **2026-12-07 (Iteration 38):** F1 `done`. F2 implemented: `src/lib/search-query.ts` parses
+  and validates the eight query parameters, `GET /api/orders` returns
+  `{ orders, total, limit, offset }`, and the API reference documents the contract. 6 new
+  HTTP tests, including a table of 13 malformed inputs.

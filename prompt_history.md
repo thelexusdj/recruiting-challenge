@@ -2818,3 +2818,63 @@ No hay cambios de HTTP todavía. El índice se crea en el próximo arranque, sin
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 38 - Implementación de F2: contrato HTTP de búsqueda
+
+- **The prompt:**
+````
+build correcto, 48 test ok, continuemos
+````
+- **What the AI returned:**
+````
+F2 implementada.
+
+**Cambios**
+
+| Archivo | Cambio |
+|---|---|
+| `src/lib/search-query.ts` | nuevo: parseo y validación de los 8 params |
+| `src/routes/orders.ts` | `GET /` usa el parser; respuesta con `total`, `limit`, `offset` |
+| `test/search-http.test.ts` | nuevo, 6 tests (uno con tabla de 13 casos inválidos) |
+| `docs/api.md` | contrato de búsqueda |
+
+**Decisiones de implementación que quiero que revises**
+
+1. **Enteros estrictos con `^\d+$`.** `Number('1e3')` es 1000 y `Number(' 10 ')` es 10; ambos son aceptables como "número", pero ninguno es lo que un usuario escribió en un filtro de monto. Con el regex, `1e3`, `1.5` y `-1` son 400. Efecto colateral: `offset=-1` también es 400, aunque el DAL lo toleraría.
+
+2. **Cadena vacía = filtro ausente.** La UI manda `email=` al limpiar el campo. Tratarlo como 400 haría que limpiar un filtro rompiera la búsqueda. Está probado.
+
+3. **`total` se calcula con una segunda sentencia**, no con `limit + 1`. Son dos queries distintas sobre el mismo filtro; si alguien escribe una fila entre medio, pueden discrepar por un instante. Lo acepto: la alternativa (window function `COUNT(*) OVER ()`) obliga a materializar todo para contar y no es más barata.
+
+4. **`listByMerchant` quedó sin uso en `src/`.** Solo lo usan los tests del DAL. Lo dejé como delegado de una línea; si prefieres eliminarlo, lo saco en F4 junto con el ajuste de los tests que lo referencian. No lo borro ahora para no mezclar.
+
+**Validaciones que ahora devuelven 400** (además de las de fecha que ya existían): `invalid_limit`, `invalid_offset`, `invalid_status`, `invalid_type`, `invalid_email`, `invalid_min_amount`, `invalid_max_amount`, `invalid_amount_range`. Con esto, `limit=-1` y `limit=abc` del baseline quedan cerrados.
+
+**Tests esperados**: 54 en 11 archivos (48 + 6).
+
+**Verificación**
+
+```sh
+npm run build
+npm test
+```
+
+Con el server arriba:
+
+```bash
+H='X-Merchant-Id: m_acme'; U=http://localhost:3000
+curl -s -H "$H" "$U/api/orders?limit=2&offset=0" | head -c 400; echo
+curl -s -o /dev/null -w 'limit=abc -> %{http_code}\n' -H "$H" "$U/api/orders?limit=abc"
+curl -s -o /dev/null -w 'limit=-1  -> %{http_code}\n' -H "$H" "$U/api/orders?limit=-1"
+curl -s -H "$H" "$U/api/orders?type=refund&min_amount_cents=1000"
+```
+
+**Ojo**: el dashboard viejo sigue funcionando porque solo manda `limit=10`, pero ahora la respuesta trae tres campos más. Si algo del frontend hace `Object.keys` sobre el body, avísame.
+
+**Límite de commit**: `src/lib/search-query.ts`, `src/routes/orders.ts`, `test/search-http.test.ts`, `docs/api.md`.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
