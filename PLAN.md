@@ -7,7 +7,7 @@ truth for unit order, dependencies, and status.
 - **Authority:** `AGENTS.md` (working contract) and `adr/` (decisions). This file does
   not override either of them.
 - **Language:** English, per `adr/0002-language-policy.md`.
-- **Last updated:** 2026-12-07 (Iteration 38).
+- **Last updated:** 2026-12-07 (Iteration 40).
 
 ## How to read this file
 
@@ -23,9 +23,8 @@ truth for unit order, dependencies, and status.
 
 ## Current position
 
-- **Next unit:** human verification of F2, then F3 (dashboard: filters, pager, modal).
-- **Awaiting verification:** F2 (HTTP search contract). Code, tests and docs are written.
-- **Then:** F3, F4, U9 (body validation), U10, U11 (absorbed into F3), U12, U15, U16.
+- **Next unit:** F4 — feature C documentation and cleanup. Awaiting authorization.
+- **Then:** U9 (body validation), U10 (error contract), U16 (close-out).
 - **Awaiting commit:** U4 is verified but not committed. U7 and the evidence note are in
   `43ed7c5` and `9a73491`.
 - **Scope:** quality issues, documentation, and exactly one README feature — C, order search
@@ -55,8 +54,8 @@ Listed in execution order, not in numeric order.
 | U14 | Type/dependency hygiene | optional | done | — | — |
 | U16 | Close-out: gates, audit, commit boundaries, browser check | core | pending | U15 | — |
 | F1 | Feature C: search in the DAL (filters, count, deterministic order, index) | core | done | — | 0016 feature C, 0017 search contract |
-| F2 | Feature C: HTTP search contract + query validation | core | awaiting verification | F1 | 0017 search contract |
-| F3 | Feature C: dashboard filters, pager, order modal, DOM-safe rendering | core | pending | F2 | — |
+| F2 | Feature C: HTTP search contract + query validation | core | done | F1 | 0017 search contract |
+| F3 | Feature C: dashboard filters, pager, order modal, DOM-safe rendering | core | done | F2 | — |
 | F4 | Feature C: docs and close-out | core | pending | F3 | — |
 
 ## Open decisions
@@ -138,6 +137,8 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
 | 2026-12-06 | U6 | `npm run build` clean; `npm test` 33/33 across eight files. Manual `curl`: equal `from`/`to` returns the orders of that instant, a reversed range returns `400`. Closed by the human's explicit instruction. |
 | 2026-12-07 | U5 | `npm run build` clean; `npm test` 38/38 across nine files. The dashboard was compared with a stale tab against the new code, and the revenue difference is visible. `/api/revenue` returns both `revenue_cents` and the deprecated `revenue`. |
 | 2026-12-07 | F1 | `npm run build` clean; `npm test` 48/48 across ten files. |
+| 2026-12-07 | F2 | `npm run build` clean; `npm test` 54/54 across eleven files. Manual `curl` on the search parameters and the dashboard opened without regressions. |
+| 2026-12-07 | F3 | `npm run build` clean; `npm test` 55/55. Manual browser checks passed: filters, page size, pager, URL state and the detail modal. |
 
 ## Change log
 
@@ -244,3 +245,9 @@ Recorded when the human runs the checks. A unit only becomes `done` with an entr
   and validates the eight query parameters, `GET /api/orders` returns
   `{ orders, total, limit, offset }`, and the API reference documents the contract. 6 new
   HTTP tests, including a table of 13 malformed inputs.
+- **2026-12-07 (Iteration 39):** F2 `done`. F3 implemented: filter form, page-size selector,
+  pager driven by `total`, detail modal on native `<dialog>`, URL state, and DOM-only
+  rendering. New architecture scan banning HTML-string sinks in `public/`. U11 closed by
+  that scan; no DOM tests exist, so the browser check is the verification.
+- **2026-12-07 (Iteration 40):** F3 `done` — build clean, 55/55, manual browser checks passed
+  (filters, page size, pager, URL state, modal). F4 proposed next.

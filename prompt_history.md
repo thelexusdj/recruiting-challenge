@@ -2878,3 +2878,105 @@ curl -s -H "$H" "$U/api/orders?type=refund&min_amount_cents=1000"
 - **What I did instead**: <-- HUMANO
 
 ---
+
+### Iteration 39 - Implementación de F3: filtros, paginado y modal en el dashboard
+
+- **The prompt:**
+````
+corri las pruebas que me proporcionas con curl, abri el dashboard y todo ok. build correcto, 54 test con ok, pasemos a F3
+````
+- **What the AI returned:**
+````
+F3 implementada.
+
+**Cambios**
+
+| Archivo | Cambio |
+|---|---|
+| `public/index.html` | formulario de filtros, tabla, pager y `<dialog>` |
+| `public/app.js` | reescrito: estado, query, render por DOM, modal, estado en la URL |
+| `test/architecture.test.ts` | escaneo nuevo: `innerHTML`/`outerHTML`/`insertAdjacentHTML` prohibidos en `public/` |
+
+**Decisiones que tomé y quiero que revises**
+
+1. **`<dialog>` nativo en vez de un div flotante.** Da centrado, `::backdrop`, cierre con ESC y foco atrapado sin CSS ni JS extra. La X y el click en el fondo lo cierran. Si preferís un div con overlay propio, es un cambio contenido.
+
+2. **Montos en centavos, etiquetados así.** `Min amount (cents)`. Convertir dólares a centavos en el navegador obliga a decidir redondeo, y ahí se cuela el bug de floats que ya arreglamos. Si querés dólares en la UI, lo agrego con `Math.round(value * 100)` y un test.
+
+3. **Fechas: el día local completo, y con `setDate`.** `from` es el primer milisegundo del día local; `to`, el último. Calculo el fin con "inicio del día siguiente menos 1 ms" usando `Date`, no sumando 24 h, porque un día con cambio de horario tiene 23 o 25 horas. El rango sigue siendo cerrado.
+
+4. **Una sola fecha es un error de UI, no una petición.** Si ponés solo "desde", el mensaje pide las dos. La API exige el par, así que no tiene sentido mandar media consulta.
+
+5. **Estado en la URL, con los valores del formulario.** `?status=pending&limit=20&offset=20` sobrevive al refresh. Guardo lo que escribiste, no el ISO, para no tener que convertir de vuelta.
+
+6. **Errores visibles.** `api()` ahora lanza en non-2xx y el mensaje se muestra bajo los filtros. Antes, un 400 se veía como celdas vacías.
+
+**Gate nuevo**: el escaneo falla si aparece `innerHTML`, `outerHTML` o `insertAdjacentHTML` en cualquier `.js` de `public/`. Es la forma de que el XSS no vuelva por la puerta nueva.
+
+**Limitación honesta**: no tengo tests de DOM. El gate cubre la clase XSS, no el comportamiento de la UI. La verificación real es tu clic.
+
+**Tests esperados**: 55 (54 + el escaneo).
+
+**Verificación**
+
+```sh
+npm run build
+npm test
+npm run dev
+```
+
+En el navegador:
+- buscar con `Status = pending` → 0 resultados, mensaje "0 order(s) match".
+- buscar con un email parcial (`ana@`) → 400 `invalid_email` visible en rojo (ojo: `type="email"` puede bloquearlo antes de enviar; si pasa, es el navegador, no la API).
+- poner solo "From" → mensaje pidiendo ambas fechas.
+- cambiar filas a 5 y avanzar con Next → la URL cambia y el refresh mantiene la página.
+- click en una fila → modal centrado; cerrar con X, con ESC y clickeando afuera.
+
+**Límite de commit**: `public/index.html`, `public/app.js`, `test/architecture.test.ts`.
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---
+
+### Iteration 40 - F3 cerrada y F4 propuesta
+
+- **The prompt:**
+````
+build correcto, 55 test con ok, pruebas manuales en el navegador exitosas
+````
+- **What the AI returned:**
+````
+F3 `done`.
+
+**Commit sugerido**: `public/index.html`, `public/app.js`, `test/architecture.test.ts`.
+
+## F4 — cierre del feature
+
+Es la unidad corta: documentación y limpieza.
+
+1. **`docs/architecture.md`**: sección de dashboard (render por DOM, `<dialog>`, estado en la URL, rango de fechas local) y mención de los dos escaneos de arquitectura.
+2. **`docs/api.md`**: revisar que el contrato de búsqueda esté completo y agregar un ejemplo de respuesta con `total`/`offset`.
+3. **Limpieza**: `listByMerchant` quedó sin uso en `src/` (solo lo llaman los tests). Propongo eliminarlo y pasar esos tests a `searchByMerchant`. Si preferís conservarlo como API del DAL, lo dejo y lo marco como tal.
+4. **`PLAN.md`**: feature C cerrado.
+
+**Después quedan dos unidades y el cierre.** Para que decidas con el mapa completo:
+
+| Unidad | Estado del baseline | Coste |
+|---|---|---|
+| **U9** validación del body de `POST` | `total_amount: 12.5` entra en columna INTEGER; `type: "REFUND"` se acepta | bajo |
+| **U10** contrato de errores | JSON malformado → **500**; `/api/nope` → 404 HTML | bajo |
+| U12 escaneos | ya cubiertos por tenancy/architecture | — |
+| U15 docs | se cubre con F4 | — |
+| U16 cierre | auditoría, límites de commit, navegador | — |
+
+De los 6 issues del baseline, quedan 2: el 500 de JSON malformado y el 404 HTML. Los dos son U10.
+
+Dime **"autorizo F4"** (y si querés, "y elimina listByMerchant").
+````
+- **What was wrong with it**: <-- HUMANO
+- **How I caught it**: <-- HUMANO
+- **What I did instead**: <-- HUMANO
+
+---

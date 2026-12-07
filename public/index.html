@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <style>
       :root { color-scheme: light dark; }
-      body { font-family: system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
+      body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
       h1 { margin-bottom: 0.25rem; }
       .merchant-picker { margin-bottom: 1rem; }
       .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin: 1rem 0; }
@@ -16,7 +16,25 @@
       table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
       th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #ccc4; }
       th { font-weight: 600; opacity: 0.8; }
+      tbody tr { cursor: pointer; }
+      tbody tr:hover, tbody tr:focus-visible { background: #8882; outline: none; }
       .muted { opacity: 0.6; }
+      .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; align-items: end; }
+      .filters label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; }
+      .filters input, .filters select, .filters button { font: inherit; padding: 0.35rem 0.5rem; }
+      .filters .actions { display: flex; gap: 0.5rem; }
+      .status { min-height: 1.5rem; font-size: 0.9rem; }
+      .status.error { color: #c0392b; }
+      .pager { display: flex; gap: 0.75rem; align-items: center; justify-content: center; margin-top: 1rem; }
+      .pager button { font: inherit; padding: 0.35rem 0.75rem; }
+      dialog { border: 1px solid #ccc8; border-radius: 10px; max-width: 34rem; width: 90vw; padding: 1.25rem; }
+      dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+      .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+      .dialog-head h2 { margin: 0; font-size: 1.1rem; }
+      .dialog-close { font: inherit; font-size: 1.4rem; line-height: 1; background: none; border: none; cursor: pointer; padding: 0 0.25rem; }
+      #order-detail { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; margin: 1rem 0 0; }
+      #order-detail dt { font-weight: 600; opacity: 0.75; }
+      #order-detail dd { margin: 0; }
     </style>
   </head>
   <body>
@@ -34,7 +52,7 @@
 
     <section>
       <h2>Summary</h2>
-      <div class="cards" id="summary-cards">
+      <div class="cards">
         <div class="card"><div class="label">Total orders</div><div class="value" id="total-orders">—</div></div>
         <div class="card"><div class="label">Unique customers</div><div class="value" id="unique-customers">—</div></div>
         <div class="card"><div class="label">Avg order value</div><div class="value" id="avg-order">—</div></div>
@@ -43,14 +61,67 @@
     </section>
 
     <section>
-      <h2>Recent orders</h2>
+      <h2>Search orders</h2>
+      <form id="filters" class="filters">
+        <label>From<input type="date" id="filter-from" /></label>
+        <label>To<input type="date" id="filter-to" /></label>
+        <label>Status
+          <select id="filter-status">
+            <option value="">All</option>
+            <option value="completed">completed</option>
+            <option value="pending">pending</option>
+            <option value="cancelled">cancelled</option>
+          </select>
+        </label>
+        <label>Type
+          <select id="filter-type">
+            <option value="">All</option>
+            <option value="sale">Sale</option>
+            <option value="refund">Refund</option>
+          </select>
+        </label>
+        <label>Email<input type="email" id="filter-email" placeholder="exact match" /></label>
+        <label>Min amount (cents)<input type="number" id="filter-min" min="0" step="1" /></label>
+        <label>Max amount (cents)<input type="number" id="filter-max" min="0" step="1" /></label>
+        <label>Rows per page
+          <select id="filter-limit">
+            <option value="5">5</option>
+            <option value="10" selected>10</option>
+            <option value="20">20</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+            <option value="300">300</option>
+          </select>
+        </label>
+        <div class="actions">
+          <button type="submit">Search</button>
+          <button type="button" id="filters-reset">Clear</button>
+        </div>
+      </form>
+      <p class="status muted" id="search-status"></p>
+    </section>
+
+    <section>
       <table>
         <thead>
-          <tr><th>Date</th><th>Customer</th><th>Type</th><th>Amount</th></tr>
+          <tr><th>Date</th><th>Customer</th><th>Type</th><th>Status</th><th>Amount</th></tr>
         </thead>
         <tbody id="orders-tbody"></tbody>
       </table>
+      <div class="pager">
+        <button type="button" id="pager-prev">Previous</button>
+        <span id="pager-info" class="muted"></span>
+        <button type="button" id="pager-next">Next</button>
+      </div>
     </section>
+
+    <dialog id="order-dialog">
+      <div class="dialog-head">
+        <h2>Order detail</h2>
+        <button type="button" class="dialog-close" id="dialog-close" aria-label="Close">×</button>
+      </div>
+      <dl id="order-detail"></dl>
+    </dialog>
 
     <script src="/app.js"></script>
   </body>
