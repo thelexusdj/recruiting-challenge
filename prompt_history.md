@@ -22,7 +22,7 @@
 
 ## How much of the work was AI-assisted
 
-- [ ] Most of it
+- [X] Most of it
 - [ ] About half
 - [ ] Less than half — used it for specific tasks
 - [ ] None at all
@@ -3109,3 +3109,31 @@ Dime cuál de esas quieres y seguimos.
 - **What was wrong with it**: <-- HUMANO
 - **How I caught it**: <-- HUMANO
 - **What I did instead**: <-- HUMANO
+
+---
+
+## What OpenCode — DeepSeek V4.1 Flash Free got wrong
+
+### 1
+
+- **The prompt:** line 1774 in this file.
+- **What Claude returned:** line 1778 in this file.
+- **What was wrong with it**: --> generated code with type error
+- **How I caught it**: --> manual test with `npm run test`
+- **What I did instead**: --> indicate output to agent for a fix, and I was tested again.
+
+### 2
+
+- **The prompt:** line 2340 in this file.
+- **What Claude returned:** line 2344 in this file.
+- **What was wrong with it**: --> assume that the date range was defined without human authorization
+- **How I caught it**: --> reed de output and detect attempt to close U6
+- **What I did instead**: --> write the problem to agent and send the correct decision to close range dates.
+
+### 3
+
+- **The prompt:** line 2518 in this file.
+- **What Claude returned:** line 2522 in this file.
+- **What was wrong with it**: --> the agent delete revenue field in revenue endpoint.
+- **How I caught it**: --> check output from agent and review code diff with git
+- **What I did instead**: --> indicate error and request return field
